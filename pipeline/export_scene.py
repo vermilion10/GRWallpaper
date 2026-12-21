@@ -1,0 +1,503 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["UnityPy>=1.25", "numpy", "Pillow"]
+# ///
+import argparse
+import json
+import pathlib
+import re
+import sys
+
+import numpy as np
+import UnityPy
+from UnityPy.helpers.MeshHelper import MeshHandler
+
+ARRAY_BUFFER = 34962
+ELEMENT_ARRAY_BUFFER = 34963
+FLOAT = 5126
+UNSIGNED_INT = 5125
+
+SCRIPT_EXTRAS = {
+    "XUvController",
+    "XCameraGyroController",
+    "CinemachineVirtualCamera",
+    "XSceneBillboard",
+    "XCloudsGroup",
+}
+
+
+UNITY_BOOKKEEPING = {
+    "m_GameObject",
+    "m_Script",
+    "m_ObjectHideFlags",
+    "m_CorrespondingSourceObject",
+    "m_PrefabInstance",
+    "m_PrefabAsset",
+    "m_EditorHideFlags",
+    "m_EditorClassIdentifier",
+}
+
+
+def key_of(reader):
+    return (reader.assets_file.name, reader.path_id)
+
+
+def plain(value):
+    if isinstance(value, dict):
+        return {k: plain(v) for k, v in value.items() if k not in UNITY_BOOKKEEPING}
+    if isinstance(value, list):
+        return [plain(v) for v in value]
+    if isinstance(value, float):
+        return round(value, 6)
+    return value
+
+
+def unity_to_gltf_position(v):
+    return [-v.x, v.y, v.z]
+
+
+def unity_to_gltf_rotation(q):
+    return [q.x, -q.y, -q.z, q.w]
+
+
+class GltfBuilder:
+    def __init__(self):
+        self.doc = {
+            "asset": {"version": "2.0", "generator": "GRWallpaper export_scene"},
+            "scene": 0,
+            "scenes": [{"nodes": []}],
+            "nodes": [],
+            "meshes": [],
+            "materials": [],
+            "textures": [],
+            "images": [],
+            "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
+            "accessors": [],
+            "bufferViews": [],
+            "buffers": [],
+            "extensionsUsed": [],
+        }
+        self.blob = bytearray()
+
+    def use_extension(self, name):
+        if name not in self.doc["extensionsUsed"]:
+            self.doc["extensionsUsed"].append(name)
+
+    def add_view(self, data, target):
+        while len(self.blob) % 4:
+            self.blob.append(0)
+        offset = len(self.blob)
+        self.blob.extend(data)
+        view = {"buffer": 0, "byteOffset": offset, "byteLength": len(data), "target": target}
+        self.doc["bufferViews"].append(view)
+        return len(self.doc["bufferViews"]) - 1
+
+    def add_accessor(self, array, kind, target, with_bounds=False):
+        array = np.ascontiguousarray(array)
+        component = UNSIGNED_INT if array.dtype == np.uint32 else FLOAT
+        view = self.add_view(array.tobytes(), target)
+        accessor = {"bufferView": view, "componentType": component, "count": int(array.shape[0]), "type": kind}
+        if with_bounds:
+            accessor["min"] = array.min(axis=0).tolist()
+            accessor["max"] = array.max(axis=0).tolist()
+        self.doc["accessors"].append(accessor)
+        return len(self.doc["accessors"]) - 1
+
+    def write(self, out_dir, name):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        bin_name = f"{name}.bin"
+        (out_dir / bin_name).write_bytes(bytes(self.blob))
+        self.doc["buffers"] = [{"uri": bin_name, "byteLength": len(self.blob)}]
+        for key in ("extensionsUsed", "textures", "images", "materials", "meshes"):
+            if not self.doc[key]:
+                del self.doc[key]
+        (out_dir / f"{name}.gltf").write_text(json.dumps(self.doc, indent=1), encoding="utf-8")
+
+
+class SceneExporter:
+    def __init__(self, env, out_dir):
+        self.env = env
+        self.out_dir = out_dir
+        self.gltf = GltfBuilder()
+        self.mesh_cache = {}
+        self.material_cache = {}
+        self.texture_cache = {}
+        self.lightmap_by_renderer = {}
+        self.lightmap_sets = []
+        self.skipped = {"particles": 0, "missingMesh": 0, "badMesh": 0}
+
+    def find_prefab(self, needle):
+        for obj in self.env.objects:
+            if obj.type.name != "AssetBundle":
+                continue
+            bundle = obj.read()
+            for path, info in bundle.m_Container:
+                if path.lower().endswith(".prefab") and needle in path.lower():
+                    target = info.asset.deref()
+                    if target.type.name == "GameObject":
+                        return path, target
+        raise SystemExit(f"No prefab matching '{needle}' found")
+
+    def script_name(self, reader):
+        try:
+            data = reader.read_typetree(wrap=True, check_read=False)
+            return data.m_Script.deref_parse_as_object().m_ClassName, data
+        except Exception:
+            return None, None
+
+    def components(self, game_object):
+        result = []
+        for entry in game_object.m_Component:
+            pointer = entry.component if hasattr(entry, "component") else entry[1]
+            try:
+                result.append(pointer.deref())
+            except Exception:
+                continue
+        return result
+
+    def export_texture(self, pointer):
+        if not pointer:
+            return None
+        try:
+            reader = pointer.deref()
+        except Exception:
+            return None
+        key = key_of(reader)
+        if key in self.texture_cache:
+            return self.texture_cache[key]
+        texture = reader.read()
+        if reader.type.name != "Texture2D":
+            self.texture_cache[key] = None
+            return None
+        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", texture.m_Name) or "texture"
+        file_name = f"textures/{safe}_{abs(reader.path_id) % 100000000}.png"
+        target = self.out_dir / file_name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            texture.image.save(target)
+        except Exception as error:
+            print(f"texture {texture.m_Name}: {error}", file=sys.stderr)
+            self.texture_cache[key] = None
+            return None
+        self.gltf.doc["images"].append({"uri": file_name, "name": texture.m_Name})
+        self.gltf.doc["textures"].append({"source": len(self.gltf.doc["images"]) - 1, "sampler": 0})
+        index = len(self.gltf.doc["textures"]) - 1
+        self.texture_cache[key] = (index, file_name, str(texture.m_TextureFormat))
+        return self.texture_cache[key]
+
+    def texture_info(self, envs, name, extra=None):
+        entry = envs.get(name)
+        if entry is None:
+            return None
+        exported = self.export_texture(entry.m_Texture)
+        if exported is None:
+            return None
+        info = {"index": exported[0]}
+        scale = [entry.m_Scale.x, entry.m_Scale.y]
+        offset = [entry.m_Offset.x, entry.m_Offset.y]
+        if scale != [1.0, 1.0] or offset != [0.0, 0.0]:
+            self.gltf.use_extension("KHR_texture_transform")
+            info["extensions"] = {
+                "KHR_texture_transform": {"scale": scale, "offset": [offset[0], 1.0 - offset[1] - scale[1]]}
+            }
+        if extra:
+            info.update(extra)
+        return info
+
+    def export_material(self, pointer):
+        if not pointer:
+            return None
+        try:
+            reader = pointer.deref()
+        except Exception:
+            return None
+        key = key_of(reader)
+        if key in self.material_cache:
+            return self.material_cache[key]
+        material = reader.read()
+        try:
+            shader = material.m_Shader.deref_parse_as_object().m_ParsedForm.m_Name
+        except Exception:
+            shader = ""
+        saved = material.m_SavedProperties
+        envs = {k: v for k, v in saved.m_TexEnvs}
+        floats = {k: v for k, v in saved.m_Floats}
+        colors = {k: v for k, v in saved.m_Colors}
+        keywords = shader.split("-")[1:] if "Variant" in shader else []
+        valid = getattr(material, "m_ValidKeywords", None) or []
+        keywords = sorted(set(keywords) | set(valid))
+
+        color = colors.get("_Color") or colors.get("_BaseColor")
+        gltf_material = {
+            "name": material.m_Name,
+            "pbrMetallicRoughness": {
+                "baseColorFactor": [color.r, color.g, color.b, color.a] if color else [1, 1, 1, 1],
+                "metallicFactor": float(floats.get("_Metallic", 0.0)),
+                "roughnessFactor": 1.0 - float(floats.get("_Smoothness", floats.get("_Glossiness", 0.5))),
+            },
+            "doubleSided": float(floats.get("_Cull", 2.0)) == 0.0,
+        }
+        base = self.texture_info(envs, "_MainTex") or self.texture_info(envs, "_BaseMap")
+        if base:
+            gltf_material["pbrMetallicRoughness"]["baseColorTexture"] = base
+        normal = self.texture_info(envs, "_BumpMap")
+        if normal:
+            gltf_material["normalTexture"] = normal
+        if "_ALPHATEST_ON" in keywords:
+            gltf_material["alphaMode"] = "MASK"
+            gltf_material["alphaCutoff"] = float(floats.get("_Cutoff", 0.5))
+            gltf_material["doubleSided"] = True
+        elif "_ALPHABLEND_ON" in keywords:
+            gltf_material["alphaMode"] = "BLEND"
+
+        extra_textures = {}
+        for name, entry in envs.items():
+            if name in ("_MainTex", "_BaseMap", "_BumpMap") or not entry.m_Texture:
+                continue
+            exported = self.export_texture(entry.m_Texture)
+            if exported:
+                extra_textures[name] = exported[0]
+        gltf_material["extras"] = {
+            "shader": shader,
+            "keywords": keywords,
+            "textures": extra_textures,
+            "floats": {k: round(float(v), 6) for k, v in floats.items()},
+            "colors": {k: [round(c.r, 6), round(c.g, 6), round(c.b, 6), round(c.a, 6)] for k, c in colors.items()},
+        }
+        self.gltf.doc["materials"].append(gltf_material)
+        index = len(self.gltf.doc["materials"]) - 1
+        self.material_cache[key] = index
+        return index
+
+    def export_mesh(self, pointer, material_indices):
+        reader = pointer.deref()
+        key = (key_of(reader), tuple(material_indices))
+        if key in self.mesh_cache:
+            return self.mesh_cache[key]
+        mesh = reader.read()
+        handler = MeshHandler(mesh)
+        handler.process()
+        if not handler.m_Vertices:
+            return None
+
+        positions = np.asarray(handler.m_Vertices, dtype=np.float32)[:, :3].copy()
+        positions[:, 0] *= -1
+        attributes = {"POSITION": self.gltf.add_accessor(positions, "VEC3", ARRAY_BUFFER, with_bounds=True)}
+        count = positions.shape[0]
+
+        if handler.m_Normals and len(handler.m_Normals) == count:
+            normals = np.asarray(handler.m_Normals, dtype=np.float32)[:, :3].copy()
+            normals[:, 0] *= -1
+            lengths = np.linalg.norm(normals, axis=1, keepdims=True)
+            normals = np.where(lengths > 1e-8, normals / np.maximum(lengths, 1e-8), [0, 1, 0]).astype(np.float32)
+            attributes["NORMAL"] = self.gltf.add_accessor(normals, "VEC3", ARRAY_BUFFER)
+        if handler.m_Tangents and len(handler.m_Tangents) == count and "NORMAL" in attributes:
+            tangents = np.asarray(handler.m_Tangents, dtype=np.float32)[:, :4].copy()
+            tangents[:, 0] *= -1
+            tangents[:, 3] = np.where(tangents[:, 3] < 0, 1.0, -1.0)
+            lengths = np.linalg.norm(tangents[:, :3], axis=1, keepdims=True)
+            tangents[:, :3] = np.where(lengths > 1e-8, tangents[:, :3] / np.maximum(lengths, 1e-8), [1, 0, 0])
+            attributes["TANGENT"] = self.gltf.add_accessor(tangents, "VEC4", ARRAY_BUFFER)
+        for slot, source in ((0, handler.m_UV0), (1, handler.m_UV1)):
+            if source and len(source) == count:
+                uv = np.asarray(source, dtype=np.float32)[:, :2].copy()
+                uv[:, 1] = 1.0 - uv[:, 1]
+                attributes[f"TEXCOORD_{slot}"] = self.gltf.add_accessor(uv, "VEC2", ARRAY_BUFFER)
+        if handler.m_Colors and len(handler.m_Colors) == count:
+            colors = np.asarray(handler.m_Colors, dtype=np.float32)[:, :4]
+            if colors.max() > 1.0:
+                colors = colors / 255.0
+            attributes["COLOR_0"] = self.gltf.add_accessor(colors.astype(np.float32), "VEC4", ARRAY_BUFFER)
+
+        primitives = []
+        for submesh, triangles in zip(mesh.m_SubMeshes, handler.get_triangles()):
+            index = len(primitives)
+            if not triangles:
+                continue
+            base_vertex = getattr(submesh, "baseVertex", 0) or 0
+            indices = np.asarray(triangles, dtype=np.uint32) + np.uint32(base_vertex)
+            indices = indices[:, [0, 2, 1]].reshape(-1)
+            primitive = {
+                "attributes": attributes,
+                "indices": self.gltf.add_accessor(indices, "SCALAR", ELEMENT_ARRAY_BUFFER),
+            }
+            material = material_indices[min(index, len(material_indices) - 1)] if material_indices else None
+            if material is not None:
+                primitive["material"] = material
+            primitives.append(primitive)
+        if not primitives:
+            return None
+        self.gltf.doc["meshes"].append({"name": mesh.m_Name, "primitives": primitives})
+        result = len(self.gltf.doc["meshes"]) - 1
+        self.mesh_cache[key] = result
+        return result
+
+    def load_lightmaps(self, root_components):
+        for reader in root_components:
+            if reader.type.name != "MonoBehaviour":
+                continue
+            name, data = self.script_name(reader)
+            if name != "XCustomLightmap":
+                continue
+            for set_index, lightmap_set in enumerate(data.AllLightmaps):
+                colors = [self.export_texture(p) for p in lightmap_set.Lightmaps]
+                masks = [self.export_texture(p) for p in lightmap_set.Shadowmask]
+                self.lightmap_sets.append(
+                    {
+                        "lightmaps": [c[0] if c else None for c in colors],
+                        "shadowmasks": [m[0] if m else None for m in masks],
+                        "formats": [c[2] if c else None for c in colors],
+                    }
+                )
+                for info in lightmap_set.AllRendererInfos:
+                    try:
+                        renderer_key = key_of(info.Renderer.deref())
+                    except Exception:
+                        continue
+                    so = info.LightmapScaleAndOffset
+                    entry = {
+                        "set": set_index,
+                        "index": int(info.LightmapIndex),
+                        "scaleOffset": [so.x, so.y, so.z, 1.0 - so.y - so.w],
+                    }
+                    self.lightmap_by_renderer.setdefault(renderer_key, []).append(entry)
+
+    def scene_settings(self, root_components):
+        for reader in root_components:
+            if reader.type.name != "MonoBehaviour":
+                continue
+            name, _ = self.script_name(reader)
+            if name == "XSceneSetting":
+                info = reader.read_typetree(check_read=False).get("Info", {})
+                return plain(info)
+        return {}
+
+    def export_node(self, game_object_reader):
+        game_object = game_object_reader.read()
+        node = {"name": game_object.m_Name}
+        extras = {}
+        if not game_object.m_IsActive:
+            extras["active"] = False
+
+        components = self.components(game_object)
+        transform = next((c for c in components if c.type.name in ("Transform", "RectTransform")), None)
+        children = []
+        if transform is not None:
+            t = transform.read()
+            translation = unity_to_gltf_position(t.m_LocalPosition)
+            rotation = unity_to_gltf_rotation(t.m_LocalRotation)
+            scale = [t.m_LocalScale.x, t.m_LocalScale.y, t.m_LocalScale.z]
+            if translation != [0, 0, 0]:
+                node["translation"] = translation
+            if rotation != [0, 0, 0, 1]:
+                node["rotation"] = rotation
+            if scale != [1, 1, 1]:
+                node["scale"] = scale
+            for child in t.m_Children:
+                try:
+                    child_transform = child.deref().read()
+                    children.append(self.export_node(child_transform.m_GameObject.deref()))
+                except Exception as error:
+                    print(f"child of {game_object.m_Name}: {error}", file=sys.stderr)
+
+        mesh_filter = next((c for c in components if c.type.name == "MeshFilter"), None)
+        renderer = next((c for c in components if c.type.name in ("MeshRenderer", "SkinnedMeshRenderer")), None)
+        if any(c.type.name == "ParticleSystem" for c in components):
+            extras["particles"] = True
+            self.skipped["particles"] += 1
+        elif renderer is not None:
+            data = renderer.read()
+            mesh_pointer = data.m_Mesh if renderer.type.name == "SkinnedMeshRenderer" else (
+                mesh_filter.read().m_Mesh if mesh_filter else None
+            )
+            if renderer.type.name == "SkinnedMeshRenderer":
+                extras["skinned"] = True
+            if not data.m_Enabled:
+                extras["rendererEnabled"] = False
+            if mesh_pointer:
+                materials = [self.export_material(p) for p in data.m_Materials]
+                try:
+                    mesh_index = self.export_mesh(mesh_pointer, materials)
+                except Exception as error:
+                    print(f"mesh on {game_object.m_Name}: {error}", file=sys.stderr)
+                    mesh_index = None
+                    self.skipped["badMesh"] += 1
+                if mesh_index is not None:
+                    node["mesh"] = mesh_index
+                lightmaps = self.lightmap_by_renderer.get(key_of(renderer))
+                if lightmaps:
+                    extras["lightmaps"] = lightmaps
+            else:
+                self.skipped["missingMesh"] += 1
+
+        for component in components:
+            if component.type.name == "Light":
+                light = component.read()
+                extras["light"] = {
+                    "type": int(light.m_Type),
+                    "color": [light.m_Color.r, light.m_Color.g, light.m_Color.b],
+                    "intensity": float(light.m_Intensity),
+                    "range": float(light.m_Range),
+                    "spotAngle": float(light.m_SpotAngle),
+                }
+            elif component.type.name == "Animator":
+                extras["animator"] = True
+            elif component.type.name == "MonoBehaviour":
+                name, _ = self.script_name(component)
+                if name in SCRIPT_EXTRAS:
+                    extras.setdefault("scripts", {})[name] = plain(component.read_typetree(check_read=False))
+
+        if extras:
+            node["extras"] = extras
+        self.gltf.doc["nodes"].append(node)
+        index = len(self.gltf.doc["nodes"]) - 1
+        if children:
+            node["children"] = children
+        return index
+
+    def run(self, needle, name):
+        prefab_path, root = self.find_prefab(needle)
+        root_object = root.read()
+        root_components = self.components(root_object)
+        self.load_lightmaps(root_components)
+        settings = self.scene_settings(root_components)
+        root_index = self.export_node(root)
+        self.gltf.doc["scenes"][0]["nodes"] = [root_index]
+        self.gltf.doc["scenes"][0]["extras"] = {
+            "source": prefab_path,
+            "lightmapSets": self.lightmap_sets,
+            "sceneSettings": settings,
+            "coordinateNote": "lightmaps[].scaleOffset applies to TEXCOORD_1: uv1 * xy + zw",
+        }
+        self.gltf.write(self.out_dir, name)
+        return {
+            "prefab": prefab_path,
+            "nodes": len(self.gltf.doc["nodes"]),
+            "meshes": len(self.gltf.doc.get("meshes", [])),
+            "materials": len(self.gltf.doc.get("materials", [])),
+            "textures": len(self.gltf.doc.get("textures", [])),
+            "lightmapSets": len(self.lightmap_sets),
+            "lightmappedRenderers": len(self.lightmap_by_renderer),
+            "skipped": self.skipped,
+            "binBytes": len(self.gltf.blob),
+        }
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Export a decrypted Unity scene prefab to glTF with lightmap data")
+    parser.add_argument("bundles", type=pathlib.Path, help="Directory of decrypted bundles")
+    parser.add_argument("prefab", help="Substring of the prefab container path, e.g. uimain3dalpha01.prefab")
+    parser.add_argument("--output", type=pathlib.Path, required=True)
+    parser.add_argument("--name", default="scene")
+    args = parser.parse_args()
+
+    files = [str(p) for p in args.bundles.rglob("*.ab")]
+    if not files:
+        raise SystemExit(f"No .ab files under {args.bundles}")
+    env = UnityPy.load(*files)
+    summary = SceneExporter(env, args.output).run(args.prefab.lower(), args.name)
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()

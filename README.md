@@ -22,8 +22,8 @@ Early development. The asset pipeline is being built first; the Android app foll
 ```mermaid
 flowchart LR
     A[Game bundles] -->|decrypt| B[Plain Unity bundles]
-    B -->|AssetRipper| C[Meshes, textures, animations]
-    C -->|Blender scripts| D[GLB + KTX2]
+    B -->|export_scene.py| C[glTF + lightmaps]
+    C -->|optimize| D[GLB + KTX2]
     D -->|build_pack.py| E[.grpack]
     E -->|import| F[GRWallpaper app]
 ```
@@ -33,7 +33,7 @@ Asset packs (`.grpack`) are zip files holding GLB models, KTX2 textures, Opus au
 ## Requirements
 
 - Android 12 (API 31) or newer, with OpenGL ES 3.0
-- To build packs: Python 3.11+ with [uv](https://docs.astral.sh/uv/), [Blender](https://www.blender.org/) 4.x, [AssetRipper](https://github.com/AssetRipper/AssetRipper), [KTX-Software](https://github.com/KhronosGroup/KTX-Software) and ffmpeg
+- To build packs: Python 3.11+ with [uv](https://docs.astral.sh/uv/), [Blender](https://www.blender.org/) 4.x, [KTX-Software](https://github.com/KhronosGroup/KTX-Software) and ffmpeg
 
 ## Building packs
 
@@ -43,7 +43,19 @@ List the scenes available in your extracted game tables:
 python pipeline/recon.py path/to/extracted/tables
 ```
 
-The conversion scripts (`pipeline/blender/`) and the pack builder (`pipeline/build_pack.py`) are in progress.
+Export a scene prefab from a folder of decrypted bundles to glTF. The output keeps the scene hierarchy, PBR materials, both texture UV sets, per-object lightmap scale/offset for every lightmap set, and camera, gyroscope and UV-scroll settings as glTF extras:
+
+```bash
+uv run pipeline/export_scene.py path/to/decrypted uimain3dalpha01.prefab --output out/scene
+```
+
+Render a preview from the lobby camera with the baked lighting applied (`--set` picks the lightmap set, i.e. the scene state):
+
+```bash
+blender -b --factory-startup -P pipeline/blender/preview_scene.py -- out/scene/scene.gltf preview.png --set 0
+```
+
+The pack builder (`pipeline/build_pack.py`) is in progress.
 
 ## Building the app
 
