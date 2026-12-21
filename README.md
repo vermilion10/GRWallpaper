@@ -33,7 +33,7 @@ Asset packs (`.grpack`) are zip files holding GLB models, KTX2 textures, Opus au
 ## Requirements
 
 - Android 12 (API 31) or newer, with OpenGL ES 3.0
-- To build packs: Python 3.11+ with [uv](https://docs.astral.sh/uv/), [Blender](https://www.blender.org/) 4.x, [KTX-Software](https://github.com/KhronosGroup/KTX-Software) and ffmpeg
+- To build packs: Python 3.11+ with [uv](https://docs.astral.sh/uv/), [Blender](https://www.blender.org/) 4.2 or newer, [KTX-Software](https://github.com/KhronosGroup/KTX-Software) and ffmpeg
 
 ## Building packs
 
