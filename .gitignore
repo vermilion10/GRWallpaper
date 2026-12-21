@@ -1,0 +1,9 @@
+work/
+*.grpack
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.venv/
+__pycache__/
