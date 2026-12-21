@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["UnityPy>=1.25", "numpy", "Pillow"]
+# dependencies = ["UnityPy>=1.25", "numpy", "Pillow", "texture2ddecoder"]
 # ///
 import argparse
 import json
@@ -11,6 +11,8 @@ import sys
 import numpy as np
 import UnityPy
 from UnityPy.helpers.MeshHelper import MeshHandler
+
+import scene_state
 
 ARRAY_BUFFER = 34962
 ELEMENT_ARRAY_BUFFER = 34963
@@ -135,6 +137,8 @@ class SceneExporter:
         self.texture_cache = {}
         self.lightmap_by_renderer = {}
         self.lightmap_sets = []
+        self.state_by_renderer = {}
+        self.post_process = None
         self.skipped = {"particles": 0, "missingMesh": 0, "badMesh": 0}
 
     def find_prefab(self, needle):
@@ -426,6 +430,128 @@ class SceneExporter:
                 return plain(info)
         return {}
 
+    def main_light(self, reader):
+        game_object = reader.read()
+        transform = None
+        for component in self.components(game_object):
+            if component.type.name == "Light" and int(component.read().m_Type) == 1:
+                return self.node_forward(game_object)
+            if component.type.name == "Transform":
+                transform = component.read()
+        for child in transform.m_Children if transform else []:
+            forward = self.main_light(child.deref().read().m_GameObject.deref())
+            if forward is not None:
+                return forward
+        return None
+
+    def node_forward(self, game_object):
+        rotation = np.eye(3)
+        transform = next(c.read() for c in self.components(game_object) if c.type.name == "Transform")
+        while transform is not None:
+            x, y, z, w = unity_to_gltf_rotation(transform.m_LocalRotation)
+            rotation = np.array(
+                [
+                    [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                    [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                    [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+                ]
+            ) @ rotation
+            transform = transform.m_Father.deref().read() if transform.m_Father else None
+        return rotation[:, 2].tolist()
+
+    def load_material_states(self, root_components):
+        for reader in root_components:
+            if reader.type.name != "MonoBehaviour":
+                continue
+            name, data = self.script_name(reader)
+            if name != "XMaterialDisplayController":
+                continue
+            wrapped = [entry for group in data.shaderCollections for entry in group.renderPropertys]
+            for (_, values), entry in zip(scene_state.state_groups(reader.read_typetree(check_read=False)), wrapped):
+                for pointer in entry.Renderers:
+                    try:
+                        key = key_of(pointer.deref())
+                    except Exception:
+                        continue
+                    self.state_by_renderer.setdefault(key, {}).update(values)
+
+    def scene_states(self, root, root_components):
+        settings = None
+        atmosphere = None
+        for reader in root_components:
+            if reader.type.name == "MonoBehaviour" and self.script_name(reader)[0] == "XSceneSetting":
+                settings = reader
+        for name, reader in self.find_scripts(root, ("XSkyAtmosphere", "XPostProcessContainer")):
+            if name == "XSkyAtmosphere":
+                atmosphere = atmosphere or reader
+            elif self.post_process is None:
+                self.load_post_process(reader)
+        if settings is None:
+            return []
+        wrapped = settings.read_typetree(wrap=True, check_read=False)
+        light = self.main_light(root)
+        sources = []
+        for pointer in getattr(wrapped, "CustomGISOLists", None) or []:
+            source = pointer.deref()
+            sources.append((source.read_typetree(check_read=False), source.read_typetree(wrap=True, check_read=False)))
+        if not sources:
+            raw = settings.read_typetree(check_read=False)
+            if atmosphere is not None:
+                raw["SkyParams"] = atmosphere.read_typetree(check_read=False)["SkyParams"]
+                wrapped.SkyParams = atmosphere.read_typetree(wrap=True, check_read=False).SkyParams
+            sources.append((raw, wrapped))
+        reference = scene_state.azimuth_reference(sources[0][0]["Info"], light)
+        return [self.export_state(index, raw, data, reference) for index, (raw, data) in enumerate(sources)]
+
+    def export_state(self, index, raw, data, reference):
+        state = scene_state.lighting(raw["Info"], reference)
+        state["fog"] = scene_state.fog(raw["Info"])
+        environment = data.Info.XGlobalCubeMap
+        if environment:
+            image, info = scene_state.environment_atlas(environment.deref().read())
+            name = f"environment_{index}.png"
+            image.save(self.out_dir / name)
+            state["environment"] = {"image": name, **info}
+        if "SkyParams" in raw:
+            state["sky"] = scene_state.sky(raw["SkyParams"])
+            cubemap = data.SkyParams.Cubemap
+            if cubemap:
+                state["sky"]["texture"] = self.add_image(scene_state.sky_panorama(cubemap.deref().read()), f"sky_{index}")
+        return state
+
+    def add_image(self, image, name):
+        target = self.out_dir / f"textures/{name}.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        image.save(target)
+        self.gltf.doc["images"].append({"uri": f"textures/{name}.png", "name": name})
+        self.gltf.doc["textures"].append({"source": len(self.gltf.doc["images"]) - 1, "sampler": 0})
+        return len(self.gltf.doc["textures"]) - 1
+
+    def load_post_process(self, reader):
+        _, container = self.script_name(reader)
+        try:
+            profile = container.Data.deref()
+            settings = scene_state.post_process(profile.read_typetree(check_read=False))
+            table = profile.read_typetree(wrap=True, check_read=False).lutModel.m_Settings.lut.LutTex
+        except Exception as error:
+            print(f"post processing: {error}", file=sys.stderr)
+            return
+        if table:
+            table.deref().read().image.convert("RGB").save(self.out_dir / "lut.png")
+            settings["lut"] = "lut.png"
+        self.post_process = settings
+
+    def find_scripts(self, reader, names):
+        game_object = reader.read()
+        for component in self.components(game_object):
+            if component.type.name == "MonoBehaviour":
+                name, _ = self.script_name(component)
+                if name in names:
+                    yield name, component
+            elif component.type.name == "Transform":
+                for child in component.read().m_Children:
+                    yield from self.find_scripts(child.deref().read().m_GameObject.deref(), names)
+
     def export_node(self, game_object_reader):
         game_object = game_object_reader.read()
         node = {"name": game_object.m_Name}
@@ -481,6 +607,9 @@ class SceneExporter:
                 lightmaps = self.lightmap_by_renderer.get(key_of(renderer))
                 if lightmaps:
                     extras["lightmaps"] = lightmaps
+                states = self.state_by_renderer.get(key_of(renderer))
+                if states:
+                    extras["stateValues"] = states
             else:
                 self.skipped["missingMesh"] += 1
 
@@ -514,6 +643,9 @@ class SceneExporter:
         root_object = root.read()
         root_components = self.components(root_object)
         self.load_lightmaps(root_components)
+        self.load_material_states(root_components)
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        states = self.scene_states(root, root_components)
         settings = self.scene_settings(root_components)
         root_index = self.export_node(root)
         self.gltf.doc["scenes"][0]["nodes"] = [root_index]
@@ -521,6 +653,8 @@ class SceneExporter:
             "source": prefab_path,
             "lightmapSets": self.lightmap_sets,
             "sceneSettings": settings,
+            "states": states,
+            "postProcess": self.post_process,
             "coordinateNote": "lightmaps[].scaleOffset applies to TEXCOORD_1: uv1 * xy + zw",
         }
         self.gltf.write(self.out_dir, name)

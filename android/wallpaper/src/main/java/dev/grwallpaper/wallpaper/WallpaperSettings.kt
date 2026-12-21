@@ -10,7 +10,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-data class WallpaperSettings(val sceneState: Int = 0, val frameRate: Int = 30)
+object SceneMode {
+    const val AUTO = -1
+}
+
+data class WallpaperSettings(val sceneMode: Int = SceneMode.AUTO, val frameRate: Int = 30)
 
 private val Context.wallpaperPreferences: DataStore<Preferences> by preferencesDataStore("wallpaper")
 
@@ -21,14 +25,14 @@ class WallpaperSettingsStore(context: Context) {
         .map { stored ->
             val defaults = WallpaperSettings()
             WallpaperSettings(
-                sceneState = stored[SCENE_STATE] ?: defaults.sceneState,
+                sceneMode = stored[SCENE_MODE] ?: defaults.sceneMode,
                 frameRate = stored[FRAME_RATE] ?: defaults.frameRate,
             )
         }
         .distinctUntilChanged()
 
-    suspend fun setSceneState(value: Int) {
-        preferences.edit { it[SCENE_STATE] = value }
+    suspend fun setSceneMode(value: Int) {
+        preferences.edit { it[SCENE_MODE] = value }
     }
 
     suspend fun setFrameRate(value: Int) {
@@ -36,7 +40,7 @@ class WallpaperSettingsStore(context: Context) {
     }
 
     private companion object {
-        val SCENE_STATE = intPreferencesKey("scene_state")
+        val SCENE_MODE = intPreferencesKey("scene_mode")
         val FRAME_RATE = intPreferencesKey("frame_rate")
     }
 }

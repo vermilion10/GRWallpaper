@@ -54,7 +54,7 @@ abstract class CompileMaterials @Inject constructor(private val exec: ExecOperat
         target.deleteRecursively()
         target.mkdirs()
         variants.get().forEach { (name, spec) ->
-            val parts = spec.split(" ")
+            val parts = spec.split("|")
             val source = sources.get().asFile.resolve(parts.first())
             exec.exec {
                 commandLine(
@@ -67,18 +67,23 @@ abstract class CompileMaterials @Inject constructor(private val exec: ExecOperat
     }
 }
 
+val opaque = "blending : opaque,"
+val layered = "blending : custom, blendFunction : { srcRGB : one, srcA : srcAlpha, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },"
+
 val compileMaterials = tasks.register<CompileMaterials>("compileMaterials") {
     compiler.from(matc)
     sources.set(layout.projectDirectory.dir("src/main/materials"))
     variants.set(
         mapOf(
-            "scene_opaque" to "scene.mat BLENDING=opaque",
-            "scene_masked" to "scene.mat BLENDING=masked",
-            "scene_blend" to "scene.mat BLENDING=transparent",
-            "toon_opaque" to "toon.mat BLENDING=opaque",
-            "toon_blend" to "toon.mat BLENDING=transparent",
+            "scene_opaque" to "scene.mat|BLENDING=$opaque|CUTOUT=;",
+            "scene_masked" to "scene.mat|BLENDING=$opaque|CUTOUT=if (base.a < materialParams.cutoff) discard;",
+            "scene_blend" to "scene.mat|BLENDING=$layered|CUTOUT=;",
+            "toon_opaque" to "toon.mat|BLENDING=$opaque",
+            "toon_blend" to "toon.mat|BLENDING=$layered",
             "outline" to "outline.mat",
             "sky" to "sky.mat",
+            "highlights" to "highlights.mat",
+            "composite" to "composite.mat",
         ),
     )
 }

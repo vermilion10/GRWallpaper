@@ -15,26 +15,35 @@ material {
     { type : float, name : aoStrength },
     { type : float, name : clearCoatFactor },
     { type : float, name : clearCoatRoughnessFactor },
-    { type : float3, name : outlineColor },
+    { type : mat4, name : clipFromStage, precision : high },
+    { type : float4, name : stageEye, precision : high },
+    { type : float4, name : outlineColor },
     { type : float, name : outlineWidth, precision : high },
     { type : float, name : useVertexWidth }
     ]
 }
 
 vertex {
+    void projectFromStage(inout MaterialVertexInputs material, highp vec4 position) {
+        highp vec4 clip = materialParams.clipFromStage * position;
+        clip.z = 0.5 * clip.w + 0.5 * materialParams.stageEye.w;
+        material.worldPosition = getWorldFromClipMatrix() * clip;
+    }
+
     void materialVertex(inout MaterialVertexInputs material) {
-        highp float distanceToCamera = length(material.worldPosition.xyz - getWorldCameraPosition());
-        highp float width = materialParams.outlineWidth * distanceToCamera / getClipFromViewMatrix()[1][1];
+        highp vec4 position = getUserWorldFromWorldMatrix() * material.worldPosition;
+        highp float width = materialParams.outlineWidth * length(position.xyz - materialParams.stageEye.xyz);
         if (materialParams.useVertexWidth > 0.5) {
             width *= material.color.b;
         }
-        material.worldPosition.xyz += normalize(material.worldNormal) * width;
+        position.xyz += normalize(material.worldNormal) * width;
+        projectFromStage(material, position);
     }
 }
 
 fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
-        material.baseColor = vec4(materialParams.outlineColor, 1.0);
+        material.baseColor = materialParams.outlineColor;
     }
 }

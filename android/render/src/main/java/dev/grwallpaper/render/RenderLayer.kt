@@ -1,14 +1,13 @@
 package dev.grwallpaper.render
 
 import com.google.android.filament.Camera
-import com.google.android.filament.ColorGrading
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
-import com.google.android.filament.View
+import com.google.android.filament.RenderTarget
 import com.google.android.filament.Viewport
 import dev.grwallpaper.packs.PackCamera
 
-internal class RenderLayer(private val engine: Engine, colorGrading: ColorGrading) {
+internal class RenderLayer(private val engine: Engine) {
     val scene = engine.createScene()
     val view = engine.createView()
 
@@ -23,10 +22,8 @@ internal class RenderLayer(private val engine: Engine, colorGrading: ColorGradin
     init {
         view.scene = scene
         view.camera = camera
-        view.colorGrading = colorGrading
+        view.isPostProcessingEnabled = false
         view.setShadowingEnabled(false)
-        view.antiAliasing = View.AntiAliasing.FXAA
-        view.dithering = View.Dithering.TEMPORAL
     }
 
     fun setCamera(settings: PackCamera) {
@@ -41,10 +38,11 @@ internal class RenderLayer(private val engine: Engine, colorGrading: ColorGradin
         updateView()
     }
 
-    fun resize(width: Int, height: Int) {
+    fun resize(width: Int, height: Int, target: RenderTarget?) {
         this.width = width
         this.height = height
         view.viewport = Viewport(0, 0, width, height)
+        view.renderTarget = target
         updateProjection()
     }
 
@@ -56,16 +54,10 @@ internal class RenderLayer(private val engine: Engine, colorGrading: ColorGradin
     }
 
     private fun updateView() {
-        val forward = lens.forward.toFloatArray()
-        val up = lens.up.toFloatArray()
-        val yaw = Math.toRadians((horizontalSway * lens.gyroHorizontal).toDouble()).toFloat()
-        val pitch = Math.toRadians((verticalSway * lens.gyroVertical).toDouble()).toFloat()
-        val yawed = rotate(forward, up, yaw)
-        val right = cross(yawed, up)
-        val direction = rotate(yawed, right, pitch)
+        val direction = lens.sway(horizontalSway, verticalSway)
         val eye = DoubleArray(3) { lens.position[it].toDouble() }
         val target = DoubleArray(3) { eye[it] + direction[it] }
-        camera.lookAt(eye, target, DoubleArray(3) { up[it].toDouble() })
+        camera.lookAt(eye, target, DoubleArray(3) { lens.up[it].toDouble() })
     }
 
     private fun updateProjection() {

@@ -7,25 +7,46 @@ material {
     flipUV : false,
     variantFilter : [ fog, vsm, ssr, stereo ],
     parameters : [
+    { type : mat3, name : baseColorUvMatrix },
+    { type : mat3, name : emissiveUvMatrix },
     { type : float4, name : baseColorFactor },
     { type : float3, name : emissiveFactor },
     { type : float, name : metallicFactor },
     { type : float, name : roughnessFactor },
     { type : float, name : normalScale },
     { type : float, name : aoStrength },
-    { type : float, name : clearCoatFactor },
-    { type : float, name : clearCoatRoughnessFactor },
-    { type : float3, name : horizonColor },
-    { type : float3, name : zenithColor }
+    { type : float, name : sceneState },
+    { type : mat3, name : skyRotation, precision : high },
+    { type : float3, name : skyTranslation, precision : high },
+    { type : float4, name : skyColor },
+    { type : float4, name : skyFogColor },
+    { type : float4, name : gradientColor },
+    { type : float4, name : topColor },
+    { type : float2, name : gradientCurve },
+    { type : float, name : hasSky },
+    { type : sampler2d, name : baseColorMap, precision : high },
+    { type : sampler2d, name : emissiveMap, precision : high }
     ]
 }
 
 fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
-        highp vec3 direction = normalize(getWorldPosition() - getWorldCameraPosition());
-        float height = saturate(direction.y);
-        vec3 color = mix(materialParams.horizonColor, materialParams.zenithColor, 1.0 - exp(-3.0 * height));
-        material.baseColor = vec4(color, 1.0);
+        highp vec3 direction = normalize(materialParams.skyRotation * getUserWorldPosition() + materialParams.skyTranslation);
+        highp vec2 uv = vec2(
+            atan(direction.x, -direction.z) * 0.15915494 + 0.5,
+            (90.0 - degrees(asin(clamp(direction.y, -1.0, 1.0)))) / 110.0);
+        uv.y = clamp(uv.y, 0.001, 0.999);
+        vec3 first = textureLod(materialParams_baseColorMap, uv, 0.0).rgb;
+        vec3 second = textureLod(materialParams_emissiveMap, uv, 0.0).rgb;
+        vec3 clouds = mix(vec3(1.0), mix(first, second, materialParams.sceneState), materialParams.hasSky);
+        clouds = mix(clouds * materialParams.skyColor.rgb, materialParams.skyFogColor.rgb, materialParams.skyFogColor.a);
+
+        float up = saturate(direction.y);
+        vec3 gradient = mix(materialParams.gradientColor.rgb, materialParams.topColor.rgb, up * materialParams.topColor.a);
+        float brightness = materialParams.gradientCurve.x;
+        gradient = 1.0 - exp2(-brightness * pow(gradient * brightness, vec3(materialParams.gradientCurve.y)));
+        vec3 color = mix(clouds, gradient, materialParams.gradientColor.a);
+        material.baseColor = vec4(color, materialParams.skyColor.a);
     }
 }

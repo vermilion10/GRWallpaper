@@ -5,7 +5,12 @@ import android.util.Log
 import java.io.File
 import java.nio.ByteBuffer
 
-class LoadedPack(val manifest: PackManifest, val model: ByteBuffer, val thumbnail: ByteArray?)
+class LoadedPack(
+    val manifest: PackManifest,
+    val model: ByteBuffer,
+    val images: Map<String, ByteArray>,
+    val thumbnail: ByteArray?,
+)
 
 class PackLibrary(context: Context) {
     val directory: File = checkNotNull(context.getExternalFilesDir("packs")) { "External storage is unavailable" }
@@ -23,7 +28,13 @@ class PackLibrary(context: Context) {
 
     private fun read(file: File): LoadedPack? = attempt(file) { archive ->
         val manifest = archive.manifest
-        LoadedPack(manifest, archive.readBuffer(manifest.model), manifest.thumb?.let(archive::readBytes))
+        val images = manifest.states.mapNotNull { it.settings.environment?.image } + listOfNotNull(manifest.postProcess?.lut)
+        LoadedPack(
+            manifest = manifest,
+            model = archive.readBuffer(manifest.model),
+            images = images.distinct().associateWith(archive::readBytes),
+            thumbnail = manifest.thumb?.let(archive::readBytes),
+        )
     }
 
     private fun <T> attempt(file: File, block: (PackArchive) -> T): T? =

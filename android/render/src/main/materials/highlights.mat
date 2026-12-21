@@ -1,0 +1,34 @@
+material {
+    name : grhighlights,
+    shadingModel : unlit,
+    blending : opaque,
+    vertexDomain : device,
+    culling : none,
+    depthWrite : false,
+    depthCulling : false,
+    flipUV : false,
+    requires : [ uv0 ],
+    variantFilter : [ fog, vsm, ssr, stereo, skinning ],
+    parameters : [
+    { type : float2, name : threshold },
+    { type : float2, name : texelSize, precision : high },
+    { type : sampler2d, name : colorMap }
+    ]
+}
+
+fragment {
+    vec3 bright(vec2 uv) {
+        vec4 color = max(texture(materialParams_colorMap, uv), vec4(0.0));
+        vec3 encoded = max(1.055 * pow(min(color.rgb, vec3(16.0)), vec3(0.416666657)) - 0.055, vec3(0.0));
+        return max((encoded - materialParams.threshold.x) * materialParams.threshold.y * color.a, vec3(0.0));
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 uv = getUV0();
+        vec2 offset = materialParams.texelSize;
+        vec3 color = bright(uv + offset * vec2(-1.0, -1.0)) + bright(uv + offset * vec2(1.0, -1.0))
+            + bright(uv + offset * vec2(-1.0, 1.0)) + bright(uv + offset);
+        material.baseColor = vec4(color * 0.25, 1.0);
+    }
+}

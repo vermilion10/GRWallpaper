@@ -1,0 +1,76 @@
+package dev.grwallpaper.render
+
+import dev.grwallpaper.packs.PackManifest
+import dev.grwallpaper.packs.PackStateSettings
+
+internal class SceneLook(private val first: PackStateSettings, private val second: PackStateSettings, val blend: Float) {
+    val lightDirection = direction { it.direction }
+    val lightColor = color(first.intensity, second.intensity) { it.color }
+    val ambient = color(first.ambientIntensity, second.ambientIntensity) { it.ambientColor }
+    val ambientBlend = value { it.ambientBlend }
+    val dynamicAmbient = color(first.dynamicAmbientIntensity, second.dynamicAmbientIntensity) { it.dynamicAmbientColor }
+    val reflection = color(first.specularIntensity, second.specularIntensity) { it.specularColor }
+    val shadowColor = color { it.shadowColor }
+    val shadowStrength = value { it.shadowStrength }
+    val lutRate = value { it.lutRate }
+
+    val distanceFogColor = color { it.fog.distance.color }
+    val distanceFogIntensity = value { it.fog.distance.intensity }
+    val distanceFogStart = value { it.fog.distance.start }
+    val distanceFogScale = inverse(value { it.fog.distance.end } - distanceFogStart)
+    val heightFogColor = color { it.fog.height.color }
+    val heightFogIntensity = value { it.fog.height.intensity }
+    val heightFogStart = value { it.fog.height.start }
+    val heightFogScale = inverse(heightFogStart - value { it.fog.height.end })
+    val heightFogImpact = value { it.fog.height.distanceImpact }
+
+    val skyColor = color { it.sky.color }
+    val skyBloom = value { it.sky.bloom }
+    val skyFogColor = color { it.sky.fogColor }
+    val skyFogIntensity = value { it.sky.fogIntensity }
+    val gradientColor = color { it.sky.gradientColor }
+    val gradientBlend = value { it.sky.gradientBlend }
+    val topColor = color { it.sky.topColor }
+    val topBlend = value { it.sky.topBlend }
+    val gradientBrightness = value { it.sky.brightness }
+    val gradientContrast = value { it.sky.contrast }
+
+    val characterDirection = direction { it.character.direction }
+    val characterLight = multiply(
+        color(first.character.intensity, second.character.intensity) { it.character.color },
+        color { it.character.ambientColor },
+    )
+    val shades = listOf(
+        color { it.character.noShadowColor },
+        color { it.character.firstShadowColor },
+        color { it.character.secondShadowColor },
+    )
+    val skinShades = listOf(
+        color { it.character.skinNoShadowColor },
+        color { it.character.skinFirstShadowColor },
+        color { it.character.skinSecondShadowColor },
+    )
+
+    private fun value(select: (PackStateSettings) -> Float) = lerp(select(first), select(second), blend)
+
+    private fun color(
+        firstScale: Float = 1f,
+        secondScale: Float = 1f,
+        select: (PackStateSettings) -> List<Float>,
+    ): FloatArray = mix(select(first).linear(firstScale), select(second).linear(secondScale))
+
+    private fun direction(select: (PackStateSettings) -> List<Float>): FloatArray =
+        normalize(mix(select(first).toFloatArray(), select(second).toFloatArray()))
+
+    private fun mix(from: FloatArray, to: FloatArray) = FloatArray(3) { lerp(from[it], to[it], blend) }
+
+    private fun inverse(value: Float) = if (value == 0f) 0f else 1f / value
+
+    companion object {
+        fun of(manifest: PackManifest?, blend: Float): SceneLook {
+            val states = manifest?.states.orEmpty().map { it.settings }
+            val first = states.firstOrNull() ?: PackStateSettings()
+            return SceneLook(first, states.getOrNull(1) ?: first, blend)
+        }
+    }
+}

@@ -29,6 +29,10 @@ class GrWallpaperService : WallpaperService() {
             updateTilt()
         }
 
+        private val states = SceneStateController(this@GrWallpaperService) { index, immediately ->
+            loop?.renderer?.setSceneState(index, immediately)
+        }
+
         private var loop: RenderLoop? = null
         private var settings = WallpaperSettings()
         private var colors: WallpaperColors? = null
@@ -48,7 +52,8 @@ class GrWallpaperService : WallpaperService() {
             }
             scope.launch {
                 val packs = withContext(Dispatchers.IO) { PackLibrary(this@GrWallpaperService).loadSelected() }
-                packs.forEach { loop.renderer.load(it.manifest, it.model) }
+                packs.forEach(loop.renderer::load)
+                states.setRules(packs.firstOrNull { it.manifest.type == PackType.SCENE }?.manifest?.stateSwitch)
                 colors = withContext(Dispatchers.Default) { paletteOf(packs) }
                 notifyColorsChanged()
             }
@@ -59,10 +64,12 @@ class GrWallpaperService : WallpaperService() {
             if (visible) {
                 applySettings()
                 gyro.start()
+                states.start()
                 loop.resume()
             } else {
                 loop.pause()
                 gyro.stop()
+                states.stop()
             }
         }
 
@@ -83,6 +90,7 @@ class GrWallpaperService : WallpaperService() {
         override fun onDestroy() {
             scope.cancel()
             gyro.stop()
+            states.stop()
             loop?.release()
             loop = null
             super.onDestroy()
@@ -91,7 +99,7 @@ class GrWallpaperService : WallpaperService() {
         private fun applySettings() {
             val loop = loop ?: return
             loop.frameRate = if (power.isPowerSaveMode) min(settings.frameRate, SAVER_FRAME_RATE) else settings.frameRate
-            loop.renderer.setSceneState(settings.sceneState)
+            states.setMode(settings.sceneMode)
         }
 
         private fun updateTilt() {

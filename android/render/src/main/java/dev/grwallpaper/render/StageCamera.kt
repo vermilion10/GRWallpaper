@@ -1,0 +1,61 @@
+package dev.grwallpaper.render
+
+import android.opengl.Matrix
+import dev.grwallpaper.packs.PackCamera
+import kotlin.math.tan
+
+internal class StageCamera {
+    val clipFromWorld = FloatArray(16)
+    val eye = FloatArray(3)
+    var near = 0.3f
+        private set
+    var outlineScale = 1f
+        private set
+
+    private var lens = PackCamera()
+    private var horizontalSway = 0f
+    private var verticalSway = 0f
+    private var aspect = 1f
+
+    fun setLens(settings: PackCamera) {
+        lens = settings
+        update()
+    }
+
+    fun setTilt(horizontalDegrees: Float, verticalDegrees: Float) {
+        horizontalSway = horizontalDegrees
+        verticalSway = verticalDegrees
+        update()
+    }
+
+    fun resize(width: Int, height: Int) {
+        aspect = width.toFloat() / height
+        update()
+    }
+
+    private fun update() {
+        val up = lens.up
+        val direction = lens.sway(horizontalSway, verticalSway)
+        repeat(3) { eye[it] = lens.position[it] }
+        near = lens.near
+        outlineScale = tan(Math.toRadians(lens.fov / 2.0)).toFloat()
+        val view = FloatArray(16)
+        val projection = FloatArray(16)
+        Matrix.setLookAtM(
+            view, 0,
+            eye[0], eye[1], eye[2],
+            eye[0] + direction[0], eye[1] + direction[1], eye[2] + direction[2],
+            up[0], up[1], up[2],
+        )
+        Matrix.perspectiveM(projection, 0, lens.fov, aspect, lens.near, lens.far)
+        Matrix.multiplyMM(clipFromWorld, 0, projection, 0, view, 0)
+    }
+}
+
+internal fun PackCamera.sway(horizontalDegrees: Float, verticalDegrees: Float): FloatArray {
+    val upward = up.toFloatArray()
+    val yaw = Math.toRadians((horizontalDegrees * gyroHorizontal).toDouble()).toFloat()
+    val pitch = Math.toRadians((verticalDegrees * gyroVertical).toDouble()).toFloat()
+    val yawed = rotate(forward.toFloatArray(), upward, yaw)
+    return rotate(yawed, cross(yawed, upward), pitch)
+}

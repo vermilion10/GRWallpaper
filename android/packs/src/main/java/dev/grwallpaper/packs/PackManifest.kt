@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-const val PACK_FORMAT = 1
+const val PACK_FORMAT = 2
 
 enum class PackType {
     @SerialName("scene")
@@ -27,10 +27,10 @@ data class PackManifest(
     val stage: PackStage? = null,
     val placements: PackPlacements = PackPlacements(),
     val states: List<PackState> = emptyList(),
-    val stateSwitch: String? = null,
+    val stateSwitch: PackStateSwitch? = null,
     val lightmaps: PackLightmaps = PackLightmaps(),
-    val fog: PackFog? = null,
-    val lighting: PackLighting = PackLighting(),
+    val skyFromWorld: List<Float>? = null,
+    val postProcess: PackPostProcess? = null,
     val bgm: String? = null,
     val voiceLanguage: String? = null,
     val animations: PackAnimations = PackAnimations(),
@@ -47,8 +47,7 @@ data class PackManifest(
     }
 }
 
-@Serializable
-data class PackColor(val r: Float = 1f, val g: Float = 1f, val b: Float = 1f, val a: Float = 1f)
+private val WHITE = listOf(1f, 1f, 1f, 1f)
 
 @Serializable
 data class PackCamera(
@@ -93,7 +92,88 @@ data class PackCameraOverride(
 )
 
 @Serializable
-data class PackState(val id: String, val name: String, val lightmapSet: Int? = null)
+data class PackState(
+    val id: String,
+    val name: String,
+    val lightmapSet: Int? = null,
+    val settings: PackStateSettings = PackStateSettings(),
+)
+
+@Serializable
+data class PackStateSwitch(
+    val tiltDegrees: Float = 20f,
+    val uprightLimitDegrees: Float = 60f,
+    val checkSeconds: Float = 0.5f,
+    val returnSeconds: Float = 60f,
+    val transitionSeconds: Float = 6f,
+    val blendDelaySeconds: Float = 1f,
+    val blendSeconds: Float = 1.5f,
+)
+
+@Serializable
+data class PackStateSettings(
+    val direction: List<Float> = listOf(0f, 1f, 0f),
+    val color: List<Float> = WHITE,
+    val intensity: Float = 1f,
+    val ambientColor: List<Float> = WHITE,
+    val ambientIntensity: Float = 1f,
+    val ambientBlend: Float = 0f,
+    val dynamicAmbientColor: List<Float> = WHITE,
+    val dynamicAmbientIntensity: Float = 1f,
+    val specularColor: List<Float> = WHITE,
+    val specularIntensity: Float = 1f,
+    val shadowColor: List<Float> = WHITE,
+    val shadowStrength: Float = 0f,
+    val lutRate: Float = 1f,
+    val character: PackCharacterLight = PackCharacterLight(),
+    val fog: PackFog = PackFog(),
+    val environment: PackEnvironment? = null,
+    val sky: PackSky = PackSky(),
+)
+
+@Serializable
+data class PackCharacterLight(
+    val direction: List<Float> = listOf(0f, 0.5f, 0.866f),
+    val color: List<Float> = WHITE,
+    val intensity: Float = 1f,
+    val ambientColor: List<Float> = WHITE,
+    val noShadowColor: List<Float> = WHITE,
+    val firstShadowColor: List<Float> = WHITE,
+    val secondShadowColor: List<Float> = WHITE,
+    val skinNoShadowColor: List<Float> = WHITE,
+    val skinFirstShadowColor: List<Float> = WHITE,
+    val skinSecondShadowColor: List<Float> = WHITE,
+)
+
+@Serializable
+data class PackEnvironment(val image: String, val size: Int, val levels: Int, val skipped: Int = 0)
+
+@Serializable
+data class PackSky(
+    val color: List<Float> = WHITE,
+    val fogColor: List<Float> = WHITE,
+    val fogIntensity: Float = 0f,
+    val gradientBlend: Float = 0f,
+    val gradientColor: List<Float> = WHITE,
+    val topColor: List<Float> = WHITE,
+    val topBlend: Float = 0f,
+    val brightness: Float = 1f,
+    val contrast: Float = 1f,
+    val bloom: Float = 0f,
+)
+
+@Serializable
+data class PackPostProcess(
+    val exposure: Float = 1f,
+    val contrast: Float = 1f,
+    val sceneFactor: Float = 1f,
+    val bloomFactor: Float = 0f,
+    val bloomThreshold: Float = 1f,
+    val bloomScale: Float = 1f,
+    val bloomWeights: List<Float> = listOf(0f, 0f, 0f, 0f),
+    val lut: String? = null,
+    val lutContribution: Float = 0f,
+)
 
 @Serializable
 data class PackLightmaps(val scale: Float = 1f, val exponent: Float = 1f, val count: Int = 0)
@@ -103,7 +183,7 @@ data class PackFog(val distance: DistanceFog = DistanceFog(), val height: Height
 
 @Serializable
 data class DistanceFog(
-    val color: PackColor = PackColor(),
+    val color: List<Float> = WHITE,
     val start: Float = 0f,
     val end: Float = 0f,
     val intensity: Float = 0f,
@@ -111,23 +191,11 @@ data class DistanceFog(
 
 @Serializable
 data class HeightFog(
-    val color: PackColor = PackColor(),
+    val color: List<Float> = WHITE,
     val start: Float = 0f,
     val end: Float = 0f,
     val intensity: Float = 0f,
     val distanceImpact: Float = 0f,
-)
-
-@Serializable
-data class PackLighting(
-    val lightDirection: List<Float> = listOf(0f, -1f, 0f),
-    val ambientColor: PackColor = PackColor(),
-    val ambientIntensity: Float = 1f,
-    val lightColor: PackColor = PackColor(),
-    val lightIntensity: Float = 1f,
-    val characterLightColor: PackColor = PackColor(),
-    val characterLightIntensity: Float = 1f,
-    val characterAmbientColor: PackColor = PackColor(),
 )
 
 @Serializable

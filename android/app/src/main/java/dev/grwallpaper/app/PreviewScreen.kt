@@ -40,6 +40,8 @@ import dev.grwallpaper.packs.PackManifest
 import dev.grwallpaper.packs.PackType
 import dev.grwallpaper.render.GrSurfaceView
 import dev.grwallpaper.wallpaper.GrWallpaperService
+import dev.grwallpaper.wallpaper.SceneMode
+import dev.grwallpaper.wallpaper.SceneStateController
 import dev.grwallpaper.wallpaper.WallpaperSettings
 import dev.grwallpaper.wallpaper.WallpaperSettingsStore
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +57,7 @@ fun PreviewScreen() {
     val settings by store.settings.collectAsState(WallpaperSettings())
     val surface = remember { GrSurfaceView(context) }
     val renderer = surface.loop.renderer
+    val states = remember { SceneStateController(context, renderer::setSceneState) }
     val loaded = remember { mutableStateMapOf<PackType, PackManifest>() }
     var expected by remember { mutableStateOf<Int?>(null) }
     var reaction by remember { mutableIntStateOf(0) }
@@ -63,14 +66,19 @@ fun PreviewScreen() {
         renderer.onModelReady = { loaded[it.type] = it }
         val packs = withContext(Dispatchers.IO) { library.loadSelected() }
         expected = packs.size
-        packs.forEach { renderer.load(it.manifest, it.model) }
+        packs.forEach(renderer::load)
+        states.setRules(packs.firstOrNull { it.manifest.type == PackType.SCENE }?.manifest?.stateSwitch)
     }
 
-    LaunchedEffect(settings.sceneState) { renderer.setSceneState(settings.sceneState) }
+    LaunchedEffect(settings.sceneMode) { states.setMode(settings.sceneMode) }
 
     LifecycleResumeEffect(surface) {
         surface.loop.resume()
-        onPauseOrDispose { surface.loop.pause() }
+        states.start()
+        onPauseOrDispose {
+            states.stop()
+            surface.loop.pause()
+        }
     }
 
     MaterialTheme(colorScheme = darkColorScheme()) {
@@ -89,12 +97,12 @@ fun PreviewScreen() {
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                val states = loaded[PackType.SCENE]?.states.orEmpty()
-                if (states.size > 1) {
-                    val state = settings.sceneState % states.size
+                val names = loaded[PackType.SCENE]?.states.orEmpty().map { it.name }
+                if (names.size > 1) {
+                    val mode = settings.sceneMode.coerceAtMost(names.lastIndex)
                     FilledTonalButton(onClick = {
-                        scope.launch { store.setSceneState((state + 1) % states.size) }
-                    }) { Text(states[state].name) }
+                        scope.launch { store.setSceneMode(if (mode == names.lastIndex) SceneMode.AUTO else mode + 1) }
+                    }) { Text(if (mode == SceneMode.AUTO) "Tilt to switch" else names[mode]) }
                 }
                 val animations = loaded[PackType.CHARACTER]?.reactions.orEmpty().mapNotNull { it.animation }
                 if (animations.isNotEmpty()) {

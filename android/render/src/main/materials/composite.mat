@@ -1,0 +1,57 @@
+material {
+    name : grcomposite,
+    shadingModel : unlit,
+    blending : opaque,
+    vertexDomain : device,
+    culling : none,
+    depthWrite : false,
+    depthCulling : false,
+    flipUV : false,
+    requires : [ uv0 ],
+    variantFilter : [ fog, vsm, ssr, stereo, skinning ],
+    parameters : [
+    { type : float4, name : bloomWeights },
+    { type : float2, name : factors },
+    { type : float2, name : curve },
+    { type : float, name : lutStrength },
+    { type : float2, name : bloomTexelSize, precision : high },
+    { type : sampler2d, name : colorMap },
+    { type : sampler2d, name : bloomMap },
+    { type : sampler2d, name : lutMap }
+    ]
+}
+
+fragment {
+    vec3 softBloom(vec2 uv, float level) {
+        vec2 offset = materialParams.bloomTexelSize * exp2(level) * 0.75;
+        return 0.25 * (textureLod(materialParams_bloomMap, uv + offset * vec2(-1.0, -1.0), level).rgb
+            + textureLod(materialParams_bloomMap, uv + offset * vec2(1.0, -1.0), level).rgb
+            + textureLod(materialParams_bloomMap, uv + offset * vec2(-1.0, 1.0), level).rgb
+            + textureLod(materialParams_bloomMap, uv + offset, level).rgb);
+    }
+
+    vec3 grade(vec3 color) {
+        float slice = color.b * 31.0;
+        float lower = floor(slice);
+        vec2 cell = vec2((color.r * 31.0 + 0.5) / 1024.0, 1.0 - (color.g * 31.0 + 0.5) / 32.0);
+        vec3 first = textureLod(materialParams_lutMap, cell + vec2(lower / 32.0, 0.0), 0.0).rgb;
+        vec3 second = textureLod(materialParams_lutMap, cell + vec2(min(lower + 1.0, 31.0) / 32.0, 0.0), 0.0).rgb;
+        return mix(first, second, slice - lower);
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 uv = getUV0();
+        vec3 color = max(texture(materialParams_colorMap, uv).rgb, vec3(0.0));
+        color = max(1.055 * pow(color, vec3(0.416666657)) - 0.055, vec3(0.0));
+        vec4 weights = materialParams.bloomWeights;
+        vec3 bloom = softBloom(uv, 0.0) * weights.x + softBloom(uv, 1.0) * weights.y
+            + softBloom(uv, 2.0) * weights.z + softBloom(uv, 3.0) * weights.w;
+        color = color * materialParams.factors.x + bloom * materialParams.factors.y;
+        color = 1.0 - exp2(-materialParams.curve.x * color);
+        color = min(pow(color, vec3(materialParams.curve.y + 0.01)), vec3(1.0));
+        color = mix(color, grade(color), materialParams.lutStrength);
+        float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+        material.baseColor = vec4(color + noise / 255.0, 1.0);
+    }
+}

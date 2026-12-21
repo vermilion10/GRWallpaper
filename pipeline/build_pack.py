@@ -16,14 +16,43 @@ import zipfile
 import numpy as np
 from PIL import Image
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 LANGUAGE_COLUMNS = {"ja": 0, "zh": 1, "ca": 2, "en": 3}
 MASK_TEXTURES = ("_MaskMap", "_MaskTex")
 RAMP_TEXTURES = ("_SkinRamp", "_MatCapTex")
 MAX_LIGHTMAP_SETS = 2
+MAX_STATES = 2
+STATE_PROPERTIES = {
+    "_Color",
+    "_EmissionColor",
+    "_EmissionIntensity",
+    "_EmissionBloomFactor",
+    "_SpecularIntensity",
+    "_CubemapColor",
+    "_Wind_WindFrequency",
+    "_Wind_BlendScalar",
+}
 STAGE_CAMERA = "CamNearMain"
+STATE_TRANSITION = {"transitionSeconds": 6.0, "blendDelaySeconds": 1.0, "blendSeconds": 1.5}
 PLACEMENT_SCREENS = {"landscape": "UiPhotograph", "portrait": "UiPhotographPortrait"}
 UNSUPPORTED_SHADERS = ("XEffect/Effect", "XSkybox/XSun", "XSkybox/XMoon")
+SKY_SHADER = "XSkybox/XAtmosphere"
+WIND_KEYWORD = "_VEGETATION_WIND"
+SCENE_FLOATS = {
+    "_BloomFactor": 0.0,
+    "_EmissionBloomFactor": 0.0,
+    "_EmissionIntensity": 0.0,
+    "_SpecularIntensity": 1.0,
+    "_CubemapIntensity": 1.0,
+    "_AOScale": 1.0,
+    "_BumpScale": 1.0,
+    "_Cutoff": 0.5,
+    "_BloomModIntensity": 1.0,
+    "_Wind_WindFrequency": 0.0,
+    "_Wind_BlendScalar": 0.0,
+    "_Wind_DistortScalar": 0.0,
+}
+SCENE_COLORS = ("_EmissionColor", "_SpecularColor", "_CubemapColor", "_BloomModColor", "_Wind_Dir")
 RGBM = {"encoding": "rgbm", "scale": 34.493242, "exponent": 2.2}
 GLTFPACK_FLAGS = ["-cc", "-km", "-ke"]
 SCENE_GEOMETRY_FLAGS = ["-vpf", "-vp", "16", "-vtf", "-vt", "16", "-vn", "10"]
@@ -64,6 +93,8 @@ class PackBuilder:
         self.doc = json.loads(source.read_text(encoding="utf-8"))
         self.buffers = {}
         self.baked = bytearray()
+        self.wind = []
+        self.shadowmasks = {}
         self.world = {}
         self.parents = {child: i for i, node in enumerate(self.doc["nodes"]) for child in node.get("children", [])}
 
@@ -156,79 +187,159 @@ class PackBuilder:
                 unsupported += 1
                 continue
             entries = {e["set"]: e for e in extras.get("lightmaps", []) if e["set"] < len(sets)}
-            if entries:
-                mesh = self.bake_lightmap(mesh, sets, entries, materials)
+            mesh = self.bake_mesh(index, mesh, sets, entries, extras.get("stateValues", {}), materials)
             nodes.append({"mesh": len(meshes), "matrix": self.world_matrix(index).T.flatten().tolist()})
             meshes.append(mesh)
         self.doc["nodes"] = nodes
         self.doc["meshes"] = meshes
         self.doc["scenes"][0]["nodes"] = list(range(len(nodes)))
+        self.quantize_wind()
         for material in self.doc["materials"]:
-            extras = material.get("extras", {})
-            extras.pop("floats", None)
-            extras.pop("colors", None)
+            extras = material.setdefault("extras", {})
+            floats = extras.pop("floats", {})
+            colors = extras.pop("colors", {})
+            extras["params"] = {k: floats.get(k, default) for k, default in SCENE_FLOATS.items()}
+            extras["params"].update({k: colors[k] for k in SCENE_COLORS if k in colors})
+            if extras.get("shader", "").startswith("XWater/"):
+                material["pbrMetallicRoughness"]["roughnessFactor"] = floats.get("_Roughness", 0.2)
         print(f"{len(nodes)} object(s) packed, {unsupported} with unsupported effects skipped", file=sys.stderr)
         return len(sets)
 
-    def bake_lightmap(self, mesh, sets, entries, materials):
-        first = entries[min(entries)]
+    def bake_mesh(self, index, mesh, sets, entries, states, materials):
+        first = entries[min(entries)] if entries else None
         textures = tuple(sets[i]["lightmaps"][entries[i]["index"]] if i in entries else None for i in range(len(sets)))
-        scale_x, scale_y, offset_x, offset_y = first["scaleOffset"]
-        relative = (1.0, 1.0, 0.0, 0.0)
-        if 1 in entries and entries[1] is not first and entries[1]["scaleOffset"] != first["scaleOffset"]:
-            other = entries[1]["scaleOffset"]
-            ratio_x = other[0] / scale_x
-            ratio_y = other[1] / scale_y
-            relative = (ratio_x, ratio_y, other[2] - offset_x * ratio_x, other[3] - offset_y * ratio_y)
+        masks = tuple(sets[i]["shadowmasks"][entries[i]["index"]] if i in entries else None for i in range(len(sets)))
+        relative = relative_transform(first, entries.get(1)) if entries else None
         mesh = copy.deepcopy(mesh)
         for primitive in mesh["primitives"]:
-            attributes = primitive["attributes"]
-            if "TEXCOORD_1" not in attributes or "material" not in primitive:
+            if "material" not in primitive:
                 continue
-            uv = self.read_vec2(attributes["TEXCOORD_1"]) * (scale_x, scale_y) + (offset_x, offset_y)
-            attributes["TEXCOORD_1"] = self.append_vec2(uv)
-            key = (primitive["material"], textures, relative)
+            attributes = primitive["attributes"]
+            source = self.doc["materials"][primitive["material"]]
+            lightmap = None
+            if first is not None and "TEXCOORD_1" in attributes:
+                scale_x, scale_y, offset_x, offset_y = first["scaleOffset"]
+                uv = self.read_floats(attributes["TEXCOORD_1"], 2) * (scale_x, scale_y) + (offset_x, offset_y)
+                attributes["TEXCOORD_1"] = self.append_floats(uv)
+                lightmap = (textures, masks, relative)
+            used = {k: v for k, v in states.items() if k in STATE_PROPERTIES}
+            key = (primitive["material"], lightmap, json.dumps(used, sort_keys=True))
             if key not in materials:
-                materials[key] = self.lightmapped_material(*key, len(materials))
+                materials[key] = self.variant_material(primitive["material"], lightmap, used, len(materials))
             primitive["material"] = materials[key]
+            attributes.pop("COLOR_0", None)
+            if WIND_KEYWORD in source["extras"].get("keywords", []):
+                self.bake_wind(index, primitive, source["extras"]["floats"])
         return mesh
 
-    def read_vec2(self, index):
+    def bake_wind(self, index, primitive, floats):
+        world = self.world_matrix(index)
+        height = np.abs(self.read_floats(primitive["attributes"]["POSITION"], 3)[:, 1])
+        variation = floats.get("_Wind_WorldPosVariation", 0.0)
+        phase = ((world[2, 3] - world[0, 3]) * variation / (2 * np.pi)) % 1.0
+        scale = float(np.cbrt(abs(np.linalg.det(world[:3, :3]))))
+        self.wind.append((primitive, height, phase, scale))
+
+    def quantize_wind(self):
+        limits = {}
+        for primitive, height, _, scale in self.wind:
+            tallest, largest = limits.get(primitive["material"], (1e-6, 1e-6))
+            limits[primitive["material"]] = (max(tallest, float(height.max())), max(largest, scale))
+        for primitive, height, phase, scale in self.wind:
+            tallest, largest = limits[primitive["material"]]
+            color = np.stack([height / tallest, np.full_like(height, phase), np.full_like(height, scale / largest), np.ones_like(height)], axis=1)
+            primitive["attributes"]["COLOR_0"] = self.append_floats(color)
+        for material, (tallest, largest) in limits.items():
+            self.doc["materials"][material]["extras"]["windLimits"] = [tallest, largest]
+
+    def read_floats(self, index, width):
         accessor = self.doc["accessors"][index]
         view = self.doc["bufferViews"][accessor["bufferView"]]
-        if accessor["componentType"] != 5126 or view.get("byteStride", 8) != 8:
-            raise SystemExit("Lightmap UVs must be tightly packed floats")
+        if accessor["componentType"] != 5126 or view.get("byteStride", width * 4) != width * 4:
+            raise SystemExit("Expected tightly packed floats")
         buffer = view["buffer"]
         if buffer not in self.buffers:
             self.buffers[buffer] = (self.export_dir / self.doc["buffers"][buffer]["uri"]).read_bytes()
         offset = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
-        values = np.frombuffer(self.buffers[buffer], dtype="<f4", count=accessor["count"] * 2, offset=offset)
-        return values.reshape(-1, 2).astype(np.float64)
+        values = np.frombuffer(self.buffers[buffer], dtype="<f4", count=accessor["count"] * width, offset=offset)
+        return values.reshape(-1, width).astype(np.float64)
 
-    def append_vec2(self, values):
+    def append_floats(self, values):
         data = values.astype("<f4").tobytes()
         self.doc["bufferViews"].append({"buffer": len(self.doc["buffers"]), "byteOffset": len(self.baked), "byteLength": len(data)})
         self.baked += data
         self.doc["accessors"].append(
-            {"bufferView": len(self.doc["bufferViews"]) - 1, "componentType": 5126, "count": len(values), "type": "VEC2"}
+            {
+                "bufferView": len(self.doc["bufferViews"]) - 1,
+                "componentType": 5126,
+                "count": len(values),
+                "type": f"VEC{values.shape[1]}",
+            }
         )
         return len(self.doc["accessors"]) - 1
 
-    def lightmapped_material(self, source, textures, relative, variant):
+    def variant_material(self, source, lightmap, states, variant):
         material = copy.deepcopy(self.doc["materials"][source])
         material["name"] = f"{material.get('name', 'material')}#{variant}"
-        material["extras"]["lightmapped"] = True
-        material["extras"]["secondLightmapTransform"] = list(relative)
-        if textures[0] is not None:
-            material["occlusionTexture"] = {"index": textures[0], "texCoord": 1}
-        if len(textures) > 1 and textures[1] is not None:
-            self.use_extension("KHR_materials_clearcoat")
-            material.setdefault("extensions", {})["KHR_materials_clearcoat"] = {
-                "clearcoatFactor": 1,
-                "clearcoatTexture": {"index": textures[1], "texCoord": 1},
-            }
+        extras = material["extras"]
+        if states:
+            extras["states"] = states
+        if lightmap:
+            textures, masks, relative = lightmap
+            extras["lightmapped"] = True
+            extras["secondLightmapTransform"] = list(relative)
+            if textures[0] is not None:
+                material["occlusionTexture"] = {"index": textures[0], "texCoord": 1}
+            coat = {"clearcoatFactor": 1, "clearcoatRoughnessFactor": 1}
+            if len(textures) > 1 and textures[1] is not None:
+                coat["clearcoatTexture"] = {"index": textures[1], "texCoord": 1}
+            mask = self.shadowmask_texture(masks)
+            if mask is not None:
+                coat["clearcoatRoughnessTexture"] = {"index": mask, "texCoord": 1}
+            if len(coat) > 2:
+                self.use_extension("KHR_materials_clearcoat")
+                material.setdefault("extensions", {})["KHR_materials_clearcoat"] = coat
         self.doc["materials"].append(material)
         return len(self.doc["materials"]) - 1
+
+    def shadowmask_texture(self, masks):
+        if masks in self.shadowmasks:
+            return self.shadowmasks[masks]
+        if masks[0] is None:
+            return None
+        images = [Image.open(self.export_dir / self.image_uri(m)).convert("RGB").getchannel(0) for m in masks if m is not None]
+        first = images[0]
+        second = images[1].resize(first.size) if len(images) > 1 else first
+        name = f"shadowmask_{len(self.shadowmasks)}.png"
+        Image.merge("RGB", (first, second, Image.new("L", first.size))).save(self.export_dir / "textures" / name)
+        self.doc["images"].append({"uri": f"textures/{name}", "name": pathlib.Path(name).stem})
+        self.doc["textures"].append({"source": len(self.doc["images"]) - 1, "sampler": 0})
+        self.shadowmasks[masks] = len(self.doc["textures"]) - 1
+        return self.shadowmasks[masks]
+
+    def image_uri(self, texture):
+        return self.doc["images"][self.doc["textures"][texture]["source"]]["uri"]
+
+    def assign_sky(self, states):
+        textures = [state.get("sky", {}).pop("texture", None) for state in states]
+        for index, node in enumerate(self.doc["nodes"]):
+            if "mesh" not in node or not self.is_active(index):
+                continue
+            for primitive in self.doc["meshes"][node["mesh"]]["primitives"]:
+                material = self.doc["materials"][primitive["material"]]
+                if material["extras"].get("shader") != SKY_SHADER:
+                    continue
+                if textures and textures[0] is not None:
+                    material["pbrMetallicRoughness"]["baseColorTexture"] = {"index": textures[0]}
+                    second = textures[1] if len(textures) > 1 and textures[1] is not None else textures[0]
+                    material["emissiveTexture"] = {"index": second}
+                    material["emissiveFactor"] = [1, 1, 1]
+                return np.linalg.inv(self.world_matrix(index)).T.flatten().tolist()
+        return None
+
+    def copy_image(self, name, target):
+        shutil.copyfile(self.export_dir / name, self.staging / target)
+        return target
 
     def add_outlines(self):
         by_name = {m.get("name"): i for i, m in enumerate(self.doc.get("materials", []))}
@@ -253,6 +364,7 @@ class PackBuilder:
                 (material, "occlusionTexture"),
                 (material, "emissiveTexture"),
                 (material.get("extensions", {}).get("KHR_materials_clearcoat", {}), "clearcoatTexture"),
+                (material.get("extensions", {}).get("KHR_materials_clearcoat", {}), "clearcoatRoughnessTexture"),
             ):
                 if key in owner:
                     yield owner[key]
@@ -304,6 +416,16 @@ class PackBuilder:
         height = round(image.height * width / image.width)
         image.resize((width, height), Image.LANCZOS).save(self.staging / "thumb.webp", quality=88)
         return "thumb.webp"
+
+
+def relative_transform(first, second):
+    if second is None or second is first or second["scaleOffset"] == first["scaleOffset"]:
+        return (1.0, 1.0, 0.0, 0.0)
+    scale_x, scale_y, offset_x, offset_y = first["scaleOffset"]
+    other = second["scaleOffset"]
+    ratio_x = other[0] / scale_x
+    ratio_y = other[1] / scale_y
+    return (ratio_x, ratio_y, other[2] - offset_x * ratio_x, other[3] - offset_y * ratio_y)
 
 
 def node_matrix(node):
@@ -370,33 +492,19 @@ def camera_settings(builder, name):
     }
 
 
-def light_direction(builder):
-    for index, node in enumerate(builder.doc["nodes"]):
-        if node.get("extras", {}).get("light", {}).get("type") == 1:
-            forward = builder.world_matrix(index)[:3, 2]
-            return (forward / np.linalg.norm(forward)).tolist()
-    return [0.0, -1.0, 0.0]
-
-
-def fog_settings(settings):
-    if not settings.get("Fog"):
+def state_switch(tables, scene_id):
+    folder = tables_root(tables) / "client/switchablescene"
+    if not (folder / "switchablescenesettings.csv").exists():
         return None
-    distance = settings.get("FogLinear", {})
-    height = settings.get("FogLinearHeight", {})
+    if not any(row["Id"] == str(scene_id) for row in read_rows(folder / "switchablescenesettings.csv")):
+        return None
+    config = {row["Id"]: row["Values[0]"] for row in read_rows(folder / "switchablesceneclientconfig.csv")}
     return {
-        "distance": {
-            "color": distance.get("LinearFogColor"),
-            "start": distance.get("LinearFogStart", 0.0),
-            "end": distance.get("LinearFogEnd", 0.0),
-            "intensity": settings.get("DistanceFogIntensity", 1.0) if settings.get("DistanceFog") else 0.0,
-        },
-        "height": {
-            "color": height.get("LinearFogColor"),
-            "start": height.get("LinearFogStart", 0.0),
-            "end": height.get("LinearFogEnd", 0.0),
-            "intensity": settings.get("HeightFogIntensity", 1.0) if settings.get("HeightFog") else 0.0,
-            "distanceImpact": settings.get("HeightFogDistanceImpact", 0.0),
-        },
+        "tiltDegrees": float(config.get("EulerZKeep", 20)),
+        "uprightLimitDegrees": float(config.get("EulerXLimit", 60)),
+        "checkSeconds": float(config.get("GyroFrequency", 0.5)),
+        "returnSeconds": float(config.get("CalmStormAutoReturnInterval", 60)),
+        **STATE_TRANSITION,
     }
 
 
@@ -407,23 +515,30 @@ def build_scene(args):
         builder = PackBuilder(args.export, staging, gltfpack_command(args.gltfpack), args.compress_textures)
         builder.assign_material_textures()
         builder.separate_color_and_data()
-        settings = builder.doc["scenes"][0].get("extras", {}).get("sceneSettings", {})
+        scene = builder.doc["scenes"][0].get("extras", {})
+        settings = scene.get("states", [])[:MAX_STATES]
+        post = scene.get("postProcess")
         camera = camera_settings(builder, args.camera)
-        sunlight = light_direction(builder)
+        dome = builder.assign_sky(settings)
         set_count = builder.flatten_scene()
         model = builder.pack_model(SCENE_GEOMETRY_FLAGS, ["-tu", "normal,attrib"])
         thumb = builder.thumbnail(args.thumb)
-
-        state_names = meta["states"] or [meta["name"]]
+        names = meta["states"] or [meta["name"]]
         states = []
-        for index in range(max(set_count, 1)):
-            states.append(
-                {
-                    "id": f"state{index}",
-                    "name": state_names[index] if index < len(state_names) else f"State {index + 1}",
-                    "lightmapSet": index if set_count else None,
-                }
-            )
+        for index in range(max(set_count, len(settings), 1)):
+            state = {
+                "id": f"state{index}",
+                "name": names[index] if index < len(names) else f"State {index + 1}",
+                "lightmapSet": index if index < set_count else None,
+            }
+            if index < len(settings):
+                state["settings"] = settings[index]
+                environment = settings[index].get("environment")
+                if environment:
+                    environment["image"] = builder.copy_image(environment["image"], environment["image"])
+            states.append(state)
+        if post and post.get("lut"):
+            post["lut"] = builder.copy_image(post["lut"], "lut.png")
         manifest = {
             "format": FORMAT_VERSION,
             "type": "scene",
@@ -435,19 +550,10 @@ def build_scene(args):
             "camera": camera,
             "stage": json.loads(pathlib.Path(args.stage).read_text(encoding="utf-8")),
             "states": states,
-            "stateSwitch": "gyro" if len(states) > 1 else None,
+            "stateSwitch": state_switch(args.tables, args.scene_id) if len(states) > 1 else None,
             "lightmaps": {**RGBM, "count": set_count},
-            "fog": fog_settings(settings),
-            "lighting": {
-                "lightDirection": sunlight,
-                "ambientColor": settings.get("XGlobalAmbientColor"),
-                "ambientIntensity": settings.get("XGlobalAmbientIntensity"),
-                "lightColor": settings.get("XGlobalLightColor"),
-                "lightIntensity": settings.get("XGlobalLightIntensity"),
-                "characterLightColor": settings.get("XGlobalCharacterLightColor"),
-                "characterLightIntensity": settings.get("XGlobalCharacterLightIntensity"),
-                "characterAmbientColor": settings.get("XGlobalCharacterAmbientColor"),
-            },
+            "skyFromWorld": dome,
+            "postProcess": post,
             "bgm": None,
         }
         output = write_pack(staging, manifest, pathlib.Path(args.output) / f"scene-{args.scene_id}.grpack")

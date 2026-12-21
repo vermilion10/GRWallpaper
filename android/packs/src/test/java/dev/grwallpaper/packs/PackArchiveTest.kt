@@ -24,8 +24,8 @@ class PackArchiveTest {
     @Test
     fun readsManifestAndModel() {
         val manifest = """
-            {"format":1,"type":"scene","id":"1","name":"Test","model":"model.glb","unknown":true,
-             "camera":{"position":[0.0,1.5,0.0],"fov":40.0},"stateSwitch":null,"fog":null,
+            {"format":2,"type":"scene","id":"1","name":"Test","model":"model.glb","unknown":true,
+             "camera":{"position":[0.0,1.5,0.0],"fov":40.0},"stateSwitch":{"tiltDegrees":25.0},
              "states":[{"id":"a","name":"A","lightmapSet":0}],"bgm":null}
         """.trimIndent()
         PackArchive(pack("manifest.json" to manifest.toByteArray(), "model.glb" to byteArrayOf(1, 2, 3))).use { archive ->
@@ -34,6 +34,7 @@ class PackArchiveTest {
             assertEquals(listOf(0f, 1.5f, 0f), archive.manifest.camera?.position)
             assertEquals(0, archive.manifest.states.single().lightmapSet)
             val buffer = archive.readBuffer(archive.manifest.model)
+            assertEquals(25f, archive.manifest.stateSwitch?.tiltDegrees)
             assertEquals(3, buffer.remaining())
             assertEquals(2.toByte(), buffer.get(1))
         }

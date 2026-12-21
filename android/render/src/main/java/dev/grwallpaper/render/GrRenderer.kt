@@ -2,31 +2,29 @@ package dev.grwallpaper.render
 
 import android.content.Context
 import android.view.Surface
-import com.google.android.filament.ColorGrading
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
-import com.google.android.filament.LinearToneMapper
 import com.google.android.filament.SwapChain
-import com.google.android.filament.View
+import com.google.android.filament.Texture
 import com.google.android.filament.gltfio.AssetLoader
 import com.google.android.filament.gltfio.Gltfio
 import com.google.android.filament.gltfio.ResourceLoader
+import dev.grwallpaper.packs.LoadedPack
 import dev.grwallpaper.packs.PackManifest
+import dev.grwallpaper.packs.PackPostProcess
+import dev.grwallpaper.packs.PackStateSwitch
 import dev.grwallpaper.packs.PackType
-import java.nio.ByteBuffer
-import kotlin.math.abs
 import kotlin.math.min
-import kotlin.math.sign
 
 class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPENGL) {
     private val engine = Engine.Builder().backend(backend).build()
     private val renderer = engine.createRenderer()
-    private val colorGrading = ColorGrading.Builder().toneMapper(LinearToneMapper()).build(engine)
-    private val sceneLayer = RenderLayer(engine, colorGrading)
-    private val characterLayer = RenderLayer(engine, colorGrading).apply { view.blendMode = View.BlendMode.TRANSLUCENT }
+    private val sceneLayer = RenderLayer(engine)
+    private val stageCamera = StageCamera()
     private val provider = GrMaterialProvider(engine, context.assets)
+    private val postProcessor = PostProcessor(engine, provider.material("highlights"), provider.material("composite"))
     private val assetLoader = AssetLoader(engine, provider, EntityManager.get())
-    private val queue = ArrayDeque<PendingModel>()
+    private val queue = ArrayDeque<LoadedPack>()
 
     private var loading: LoadingModel? = null
     private var sceneModel: PackModel? = null
@@ -34,25 +32,27 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
     private var swapChain: SwapChain? = null
     private var portrait = true
     private var lastFrameNanos = 0L
-    private var stateTarget = 0f
-    private var stateValue = 0f
     private var clip: ClipPlayback? = null
     private var idleTime = 0f
 
+    private val stateBlend = StateBlend()
+
     var onModelReady: ((PackManifest) -> Unit)? = null
 
-    fun load(manifest: PackManifest, model: ByteBuffer) {
-        queue.removeAll { it.manifest.type == manifest.type }
-        queue.addLast(PendingModel(manifest, model))
+    fun load(pack: LoadedPack) {
+        queue.removeAll { it.manifest.type == pack.manifest.type }
+        queue.addLast(pack)
     }
 
-    fun setSceneState(index: Int) {
-        stateTarget = index.coerceIn(0, 1).toFloat()
+    fun setSceneState(index: Int, immediately: Boolean = false) {
+        stateBlend.switchTo(index, immediately || sceneModel == null)
+        if (immediately) updateLook()
     }
 
     fun setTilt(horizontalDegrees: Float, verticalDegrees: Float, scenePanDegrees: Float) {
         sceneLayer.setTilt(horizontalDegrees + scenePanDegrees, verticalDegrees)
-        characterLayer.setTilt(horizontalDegrees, verticalDegrees)
+        stageCamera.setTilt(horizontalDegrees, verticalDegrees)
+        characterModel?.project(stageCamera)
     }
 
     fun play(animation: String) {
@@ -77,8 +77,10 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
 
     fun resize(width: Int, height: Int) {
         portrait = height > width
-        sceneLayer.resize(width, height)
-        characterLayer.resize(width, height)
+        sceneLayer.view.renderTarget = null
+        postProcessor.resize(width, height)
+        sceneLayer.resize(width, height, postProcessor.target)
+        stageCamera.resize(width, height)
         placeCharacter()
     }
 
@@ -87,12 +89,13 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         val delta = min(elapsed, MAX_FRAME_SECONDS)
         lastFrameNanos = frameTimeNanos
         updateLoading()
-        updateSceneState(delta)
+        if (stateBlend.advance(delta)) updateLook()
+        sceneModel?.animate(delta)
         updateAnimation(delta)
         val target = swapChain ?: return
         if (renderer.beginFrame(target, frameTimeNanos)) {
             renderer.render(sceneLayer.view)
-            if (characterModel != null) renderer.render(characterLayer.view)
+            postProcessor.render(renderer)
             renderer.endFrame()
         }
     }
@@ -103,15 +106,15 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
             it.loader.asyncCancelLoad()
             it.loader.destroy()
             assetLoader.destroyAsset(it.model.asset)
+            it.model.destroyTextures(engine)
         }
         listOfNotNull(sceneModel, characterModel).forEach(::destroyModel)
+        postProcessor.destroy()
         assetLoader.destroy()
         provider.destroyMaterials()
         provider.destroy()
         engine.destroyRenderer(renderer)
         sceneLayer.destroy()
-        characterLayer.destroy()
-        engine.destroyColorGrading(colorGrading)
         engine.destroy()
     }
 
@@ -125,12 +128,23 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
             current.loader.destroy()
             return
         }
-        val next = queue.removeFirstOrNull() ?: return
-        if (next.manifest.type == PackType.SCENE) provider.scene = next.manifest
-        val asset = checkNotNull(assetLoader.createAsset(next.data)) { "${next.manifest.name} is not a valid model" }
+        loading = begin(queue.removeFirstOrNull() ?: return)
+    }
+
+    private fun begin(pack: LoadedPack): LoadingModel {
+        val manifest = pack.manifest
+        var environments = emptyList<Texture>()
+        if (manifest.type == PackType.SCENE) {
+            environments = manifest.states.mapNotNull { it.settings.environment }
+                .map { environmentTexture(engine, pack.images.getValue(it.image), it) }
+            provider.manifest = manifest
+            provider.environments = environments
+        }
+        val lut = manifest.postProcess?.lut?.let { imageTexture(engine, pack.images.getValue(it)) }
+        val asset = checkNotNull(assetLoader.createAsset(pack.model)) { "${manifest.name} is not a valid model" }
         val loader = ResourceLoader(engine, false)
-        check(loader.asyncBeginLoad(asset)) { "${next.manifest.name} could not be loaded" }
-        loading = LoadingModel(PackModel(next.manifest, asset), loader)
+        check(loader.asyncBeginLoad(asset)) { "${manifest.name} could not be loaded" }
+        return LoadingModel(PackModel(manifest, asset, provider.takeCreated(), environments, lut), loader)
     }
 
     private fun install(model: PackModel) {
@@ -138,29 +152,31 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
             sceneModel?.let(::destroyModel)
             sceneModel = model
             model.manifest.camera?.let(sceneLayer::setCamera)
-            model.setSceneState(stateValue)
+            stateBlend.configure(model.manifest.stateSwitch ?: PackStateSwitch())
+            postProcessor.configure(model.manifest.postProcess ?: PackPostProcess(), model.lut)
         } else {
             characterModel?.let(::destroyModel)
             characterModel = model
             clip = null
             idleTime = 0f
         }
+        updateLook()
         placeCharacter()
-        model.addTo(engine, layerOf(model).scene)
+        model.addTo(engine, sceneLayer.scene)
         onModelReady?.invoke(model.manifest)
     }
 
     private fun destroyModel(model: PackModel) {
-        model.removeFrom(layerOf(model).scene)
+        model.removeFrom(sceneLayer.scene)
         assetLoader.destroyAsset(model.asset)
+        model.destroyTextures(engine)
     }
 
-    private fun updateSceneState(delta: Float) {
-        if (stateValue == stateTarget) return
-        val step = delta / STATE_FADE_SECONDS
-        val remaining = stateTarget - stateValue
-        stateValue = if (abs(remaining) <= step) stateTarget else stateValue + sign(remaining) * step
-        sceneModel?.setSceneState(stateValue)
+    private fun updateLook() {
+        val look = SceneLook.of(sceneModel?.manifest, stateBlend.value)
+        sceneModel?.apply(look)
+        characterModel?.apply(look)
+        postProcessor.setLutRate(look.lutRate)
     }
 
     private fun updateAnimation(delta: Float) {
@@ -184,15 +200,12 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         animator.updateBoneMatrices()
     }
 
-    private fun layerOf(model: PackModel) =
-        if (model.manifest.type == PackType.SCENE) sceneLayer else characterLayer
-
     private fun placeCharacter() {
         val character = characterModel ?: return
         val stage = sceneModel?.manifest?.stage ?: return
         val placement = character.manifest.placements.let { if (portrait) it.portrait else it.landscape }
         val override = placement.camera
-        characterLayer.setCamera(
+        stageCamera.setLens(
             if (override == null) {
                 stage.camera
             } else {
@@ -204,11 +217,10 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
                 )
             },
         )
+        character.project(stageCamera)
         val transforms = engine.transformManager
         transforms.setTransform(transforms.getInstance(character.asset.root), stageMatrix(stage, placement))
     }
-
-    private class PendingModel(val manifest: PackManifest, val data: ByteBuffer)
 
     private class LoadingModel(val model: PackModel, val loader: ResourceLoader)
 
@@ -216,8 +228,8 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
 
     companion object {
         private const val MAX_FRAME_SECONDS = 0.1f
-        private const val STATE_FADE_SECONDS = 1.2f
         private const val CLIP_FADE_SECONDS = 0.25f
+
 
         init {
             Gltfio.init()
