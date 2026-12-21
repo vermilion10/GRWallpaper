@@ -1,0 +1,102 @@
+material {
+    name : grscene,
+    shadingModel : unlit,
+    blending : ${BLENDING},
+    doubleSided : false,
+    flipUV : false,
+    requires : [ uv0, uv1, tangents ],
+    variantFilter : [ fog, vsm, ssr, stereo ],
+    parameters : [
+    { type : mat3, name : baseColorUvMatrix, precision : high },
+    { type : mat3, name : metallicRoughnessUvMatrix },
+    { type : mat3, name : normalUvMatrix },
+    { type : mat3, name : occlusionUvMatrix },
+    { type : mat3, name : emissiveUvMatrix },
+    { type : mat3, name : clearCoatUvMatrix },
+    { type : float4, name : baseColorFactor },
+    { type : float3, name : emissiveFactor },
+    { type : float, name : metallicFactor },
+    { type : float, name : roughnessFactor },
+    { type : float, name : normalScale },
+    { type : float, name : aoStrength },
+    { type : float, name : clearCoatFactor },
+    { type : float, name : clearCoatRoughnessFactor },
+    { type : float4, name : secondLightmapTransform, precision : high },
+    { type : float2, name : rgbm },
+    { type : float, name : lightmapped },
+    { type : float, name : sceneState },
+    { type : float3, name : lightDirection },
+    { type : float3, name : lightColor },
+    { type : float3, name : ambientColor },
+    { type : float4, name : distanceFogColor },
+    { type : float2, name : distanceFogRange },
+    { type : float4, name : heightFogColor },
+    { type : float3, name : heightFogRange },
+    { type : sampler2d, name : baseColorMap },
+    { type : sampler2d, name : normalMap },
+    { type : sampler2d, name : metallicRoughnessMap },
+    { type : sampler2d, name : emissiveMap },
+    { type : sampler2d, name : occlusionMap },
+    { type : sampler2d, name : clearCoatMap }
+    ]
+}
+
+fragment {
+    vec3 decodeLightmap(vec4 texel) {
+        return texel.rgb * (materialParams.rgbm.x * pow(texel.a, materialParams.rgbm.y));
+    }
+
+    vec3 sampleLightmap() {
+        highp vec2 uv = getUV1();
+        highp vec2 secondUv = uv * materialParams.secondLightmapTransform.xy + materialParams.secondLightmapTransform.zw;
+        vec3 first = decodeLightmap(texture(materialParams_occlusionMap, uv));
+        vec3 second = decodeLightmap(texture(materialParams_clearCoatMap, secondUv));
+        return mix(first, second, materialParams.sceneState);
+    }
+
+    vec3 applyFog(vec3 color) {
+        highp float distanceToCamera = length(getWorldPosition() - getWorldCameraPosition());
+        highp float height = getUserWorldPosition().y;
+        float far = saturate((distanceToCamera - materialParams.distanceFogRange.x) * materialParams.distanceFogRange.y);
+        float low = saturate((materialParams.heightFogRange.x - height) * materialParams.heightFogRange.y);
+        low *= mix(1.0, far, materialParams.heightFogRange.z);
+        color = mix(color, materialParams.distanceFogColor.rgb, far * materialParams.distanceFogColor.a);
+        return mix(color, materialParams.heightFogColor.rgb, low * materialParams.heightFogColor.a);
+    }
+
+    void material(inout MaterialInputs material) {
+        highp vec2 uv = (materialParams.baseColorUvMatrix * vec3(getUV0(), 1.0)).xy;
+        material.normal = texture(materialParams_normalMap, uv).xyz * 2.0 - 1.0;
+        material.normal.xy *= materialParams.normalScale;
+        prepareMaterial(material);
+
+        vec4 base = texture(materialParams_baseColorMap, uv) * materialParams.baseColorFactor;
+        vec4 mask = texture(materialParams_metallicRoughnessMap, uv);
+        float roughness = clamp(mask.r * materialParams.roughnessFactor, 0.08, 1.0);
+        float metallic = mask.g * materialParams.metallicFactor;
+        float occlusion = mask.b;
+
+        vec3 n = getWorldNormalVector();
+        vec3 v = getWorldViewVector();
+        vec3 l = -materialParams.lightDirection;
+        float direct = saturate(dot(n, l));
+        vec3 irradiance = materialParams.lightmapped > 0.5
+            ? sampleLightmap()
+            : materialParams.ambientColor * 0.5 + materialParams.lightColor * direct;
+
+        vec3 f0 = mix(vec3(0.04), base.rgb, metallic);
+        vec3 h = normalize(l + v);
+        float a2 = roughness * roughness * roughness * roughness;
+        float noh = saturate(dot(n, h));
+        float d = noh * noh * (a2 - 1.0) + 1.0;
+        float highlight = min(a2 / (4.0 * d * d * max(roughness, 0.25)), 6.0) * direct;
+
+        vec3 color = irradiance * occlusion * (base.rgb * (1.0 - metallic) + f0 * (1.0 + highlight));
+        color = applyFog(color);
+
+        material.baseColor = vec4(color, base.a);
+#if defined(BLEND_MODE_TRANSPARENT)
+        material.baseColor.rgb *= base.a;
+#endif
+    }
+}

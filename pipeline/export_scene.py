@@ -61,6 +61,14 @@ def unity_to_gltf_rotation(q):
     return [q.x, -q.y, -q.z, q.w]
 
 
+def srgb_to_linear(value):
+    return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+
+def linear_color(color):
+    return [srgb_to_linear(color.r), srgb_to_linear(color.g), srgb_to_linear(color.b), color.a]
+
+
 class GltfBuilder:
     def __init__(self):
         self.doc = {
@@ -234,7 +242,7 @@ class SceneExporter:
         gltf_material = {
             "name": material.m_Name,
             "pbrMetallicRoughness": {
-                "baseColorFactor": [color.r, color.g, color.b, color.a] if color else [1, 1, 1, 1],
+                "baseColorFactor": linear_color(color) if color else [1, 1, 1, 1],
                 "metallicFactor": float(floats.get("_Metallic", 0.0)),
                 "roughnessFactor": 1.0 - float(floats.get("_Smoothness", floats.get("_Glossiness", 0.5))),
             },
@@ -529,6 +537,13 @@ class SceneExporter:
         }
 
 
+def load_environment(bundles):
+    files = [str(p) for p in pathlib.Path(bundles).rglob("*.ab")]
+    if not files:
+        raise SystemExit(f"No .ab files under {bundles}")
+    return UnityPy.load(*files)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Export a decrypted Unity scene prefab to glTF with lightmap data")
     parser.add_argument("bundles", type=pathlib.Path, help="Directory of decrypted bundles")
@@ -537,10 +552,7 @@ def main():
     parser.add_argument("--name", default="scene")
     args = parser.parse_args()
 
-    files = [str(p) for p in args.bundles.rglob("*.ab")]
-    if not files:
-        raise SystemExit(f"No .ab files under {args.bundles}")
-    env = UnityPy.load(*files)
+    env = load_environment(args.bundles)
     summary = SceneExporter(env, args.output).run(args.prefab.lower(), args.name)
     print(json.dumps(summary, indent=2))
 

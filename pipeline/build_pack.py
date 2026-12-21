@@ -1,24 +1,33 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["Pillow"]
+# dependencies = ["Pillow", "numpy"]
 # ///
 import argparse
+import copy
 import csv
 import json
 import pathlib
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 import zipfile
 
+import numpy as np
 from PIL import Image
 
 FORMAT_VERSION = 1
 LANGUAGE_COLUMNS = {"ja": 0, "zh": 1, "ca": 2, "en": 3}
+MASK_TEXTURES = ("_MaskMap", "_MaskTex")
+RAMP_TEXTURES = ("_SkinRamp", "_MatCapTex")
+MAX_LIGHTMAP_SETS = 2
+STAGE_CAMERA = "CamNearMain"
+PLACEMENT_SCREENS = {"landscape": "UiPhotograph", "portrait": "UiPhotographPortrait"}
+UNSUPPORTED_SHADERS = ("XEffect/Effect", "XSkybox/XSun", "XSkybox/XMoon")
 RGBM = {"encoding": "rgbm", "scale": 34.493242, "exponent": 2.2}
-GLTFPACK_FLAGS = ["-cc", "-noq", "-kn", "-km", "-ke"]
+GLTFPACK_FLAGS = ["-cc", "-km", "-ke"]
+SCENE_GEOMETRY_FLAGS = ["-vpf", "-vp", "16", "-vtf", "-vt", "16", "-vn", "10"]
+CHARACTER_GEOMETRY_FLAGS = ["-noq", "-kn"]
 
 
 def read_rows(path):
@@ -52,86 +61,11 @@ class PackBuilder:
         source = next(self.export_dir.glob("*.gltf"), None)
         if source is None:
             raise SystemExit(f"No .gltf in {self.export_dir}")
-        self.source = source
         self.doc = json.loads(source.read_text(encoding="utf-8"))
-        self.copied = {}
-        self.pending_ktx = {}
-
-    def image_uri(self, texture_index):
-        texture = self.doc["textures"][texture_index]
-        return self.doc["images"][texture["source"]]["uri"]
-
-    def copy_texture(self, texture_index, folder):
-        uri = self.image_uri(texture_index)
-        if uri in self.copied:
-            return self.copied[uri]
-        stem = pathlib.Path(uri).stem
-        if self.compress_textures:
-            target = f"{folder}/{stem}.ktx2"
-            self.pending_ktx[target] = self.export_dir / uri
-        else:
-            target = f"{folder}/{pathlib.Path(uri).name}"
-            destination = self.staging / target
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(self.export_dir / uri, destination)
-        self.copied[uri] = target
-        return target
-
-    def encode_detached(self):
-        if not self.pending_ktx:
-            return
-        with tempfile.TemporaryDirectory() as temp:
-            work = pathlib.Path(temp)
-            targets = sorted(self.pending_ktx)
-            positions = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
-            uvs = struct.pack("<6f", 0, 0, 1, 0, 0, 1)
-            blob = positions + uvs
-            doc = {
-                "asset": {"version": "2.0"},
-                "scene": 0,
-                "scenes": [{"nodes": list(range(len(targets)))}],
-                "nodes": [{"name": f"n{i}", "mesh": i} for i in range(len(targets))],
-                "meshes": [
-                    {"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "material": i}]}
-                    for i in range(len(targets))
-                ],
-                "materials": [
-                    {"name": f"m{i}", "pbrMetallicRoughness": {"metallicRoughnessTexture": {"index": i}}}
-                    for i in range(len(targets))
-                ],
-                "textures": [{"source": i} for i in range(len(targets))],
-                "images": [],
-                "accessors": [
-                    {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
-                    {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"},
-                ],
-                "bufferViews": [
-                    {"buffer": 0, "byteOffset": 0, "byteLength": len(positions)},
-                    {"buffer": 0, "byteOffset": len(positions), "byteLength": len(uvs)},
-                ],
-                "buffers": [{"uri": "aux.bin", "byteLength": len(blob)}],
-            }
-            for i, target in enumerate(targets):
-                name = f"t{i}{self.pending_ktx[target].suffix}"
-                shutil.copyfile(self.pending_ktx[target], work / name)
-                doc["images"].append({"uri": name})
-            (work / "aux.bin").write_bytes(blob)
-            (work / "aux.gltf").write_text(json.dumps(doc), encoding="utf-8")
-            output = work / "aux.glb"
-            self.run_gltfpack(work / "aux.gltf", output, ["-noq", "-kn", "-km", "-tc", "-tu"])
-            packed = read_glb(output)
-            binary = packed["binary"]
-            for material in packed["json"]["materials"]:
-                index = int(material["name"][1:])
-                texture = packed["json"]["textures"][material["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"]]
-                source = texture.get("source")
-                if source is None:
-                    source = texture["extensions"]["KHR_texture_basisu"]["source"]
-                view = packed["json"]["bufferViews"][packed["json"]["images"][source]["bufferView"]]
-                start = view.get("byteOffset", 0)
-                destination = self.staging / targets[index]
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                destination.write_bytes(binary[start:start + view["byteLength"]])
+        self.buffers = {}
+        self.baked = bytearray()
+        self.world = {}
+        self.parents = {child: i for i, node in enumerate(self.doc["nodes"]) for child in node.get("children", [])}
 
     def run_gltfpack(self, source, output, flags):
         result = subprocess.run(
@@ -142,25 +76,172 @@ class PackBuilder:
         if result.returncode != 0 or not output.exists():
             raise SystemExit(f"gltfpack failed:\n{result.stdout}\n{result.stderr}")
 
-    def detach_extra_textures(self):
+    def use_extension(self, name):
+        used = self.doc.setdefault("extensionsUsed", [])
+        if name not in used:
+            used.append(name)
+
+    def assign_material_textures(self):
         for material in self.doc.get("materials", []):
-            textures = material.get("extras", {}).get("textures", {})
-            for name, index in list(textures.items()):
-                textures[name] = self.copy_texture(index, "textures")
-        scene_extras = self.doc["scenes"][0].get("extras", {})
-        lightmap_sets = []
-        for lightmap_set in scene_extras.get("lightmapSets", []):
-            lightmap_sets.append(
-                {
-                    "lightmaps": [self.copy_texture(i, "lightmaps") if i is not None else None for i in lightmap_set["lightmaps"]],
-                    "shadowmasks": [self.copy_texture(i, "lightmaps") if i is not None else None for i in lightmap_set["shadowmasks"]],
-                }
-            )
-        if lightmap_sets:
-            scene_extras["lightmapSets"] = lightmap_sets
-        self.prune_textures()
-        self.encode_detached()
-        return lightmap_sets
+            textures = material.get("extras", {}).pop("textures", {})
+            pbr = material.setdefault("pbrMetallicRoughness", {})
+            mask = next((textures[k] for k in MASK_TEXTURES if k in textures), None)
+            if mask is not None:
+                pbr["metallicRoughnessTexture"] = {"index": mask}
+                pbr["metallicFactor"] = 1
+                pbr["roughnessFactor"] = 1
+            ramp = next((k for k in RAMP_TEXTURES if k in textures), None)
+            if ramp is not None:
+                material["emissiveTexture"] = {"index": textures[ramp]}
+                material["emissiveFactor"] = [1, 1, 1]
+                material["extras"]["ramp"] = ramp
+
+    def separate_color_and_data(self):
+        color_sources = set()
+        data_slots = []
+        for material in self.doc.get("materials", []):
+            pbr = material.get("pbrMetallicRoughness", {})
+            for owner, key in ((pbr, "baseColorTexture"), (material, "emissiveTexture")):
+                if key in owner:
+                    color_sources.add(self.doc["textures"][owner[key]["index"]]["source"])
+            for owner, key in ((pbr, "metallicRoughnessTexture"), (material, "normalTexture")):
+                if key in owner:
+                    data_slots.append(owner[key])
+        copies = {}
+        for slot in data_slots:
+            texture = self.doc["textures"][slot["index"]]
+            if texture["source"] not in color_sources:
+                continue
+            if slot["index"] not in copies:
+                image = dict(self.doc["images"][texture["source"]])
+                image["name"] = f"{image.get('name', 'image')}#data"
+                self.doc["images"].append(image)
+                self.doc["textures"].append({**texture, "source": len(self.doc["images"]) - 1})
+                copies[slot["index"]] = len(self.doc["textures"]) - 1
+            slot["index"] = copies[slot["index"]]
+
+    def world_matrix(self, index):
+        if index not in self.world:
+            local = node_matrix(self.doc["nodes"][index])
+            parent = self.parents.get(index)
+            self.world[index] = local if parent is None else self.world_matrix(parent) @ local
+        return self.world[index]
+
+    def is_active(self, index):
+        while index is not None:
+            if self.doc["nodes"][index].get("extras", {}).get("active") is False:
+                return False
+            index = self.parents.get(index)
+        return True
+
+    def is_supported(self, mesh):
+        shaders = [self.doc["materials"][p["material"]].get("extras", {}).get("shader") for p in mesh["primitives"] if "material" in p]
+        return not any(shader in UNSUPPORTED_SHADERS for shader in shaders)
+
+    def flatten_scene(self):
+        sets = self.doc["scenes"][0].pop("extras", {}).get("lightmapSets", [])
+        if len(sets) > MAX_LIGHTMAP_SETS:
+            print(f"Only the first {MAX_LIGHTMAP_SETS} of {len(sets)} lightmap sets are packed", file=sys.stderr)
+            sets = sets[:MAX_LIGHTMAP_SETS]
+        materials = {}
+        nodes = []
+        meshes = []
+        unsupported = 0
+        for index, node in enumerate(self.doc["nodes"]):
+            extras = node.get("extras", {})
+            if "mesh" not in node or extras.get("rendererEnabled") is False or not self.is_active(index):
+                continue
+            mesh = self.doc["meshes"][node["mesh"]]
+            if not self.is_supported(mesh):
+                unsupported += 1
+                continue
+            entries = {e["set"]: e for e in extras.get("lightmaps", []) if e["set"] < len(sets)}
+            if entries:
+                mesh = self.bake_lightmap(mesh, sets, entries, materials)
+            nodes.append({"mesh": len(meshes), "matrix": self.world_matrix(index).T.flatten().tolist()})
+            meshes.append(mesh)
+        self.doc["nodes"] = nodes
+        self.doc["meshes"] = meshes
+        self.doc["scenes"][0]["nodes"] = list(range(len(nodes)))
+        for material in self.doc["materials"]:
+            extras = material.get("extras", {})
+            extras.pop("floats", None)
+            extras.pop("colors", None)
+        print(f"{len(nodes)} object(s) packed, {unsupported} with unsupported effects skipped", file=sys.stderr)
+        return len(sets)
+
+    def bake_lightmap(self, mesh, sets, entries, materials):
+        first = entries[min(entries)]
+        textures = tuple(sets[i]["lightmaps"][entries[i]["index"]] if i in entries else None for i in range(len(sets)))
+        scale_x, scale_y, offset_x, offset_y = first["scaleOffset"]
+        relative = (1.0, 1.0, 0.0, 0.0)
+        if 1 in entries and entries[1] is not first and entries[1]["scaleOffset"] != first["scaleOffset"]:
+            other = entries[1]["scaleOffset"]
+            ratio_x = other[0] / scale_x
+            ratio_y = other[1] / scale_y
+            relative = (ratio_x, ratio_y, other[2] - offset_x * ratio_x, other[3] - offset_y * ratio_y)
+        mesh = copy.deepcopy(mesh)
+        for primitive in mesh["primitives"]:
+            attributes = primitive["attributes"]
+            if "TEXCOORD_1" not in attributes or "material" not in primitive:
+                continue
+            uv = self.read_vec2(attributes["TEXCOORD_1"]) * (scale_x, scale_y) + (offset_x, offset_y)
+            attributes["TEXCOORD_1"] = self.append_vec2(uv)
+            key = (primitive["material"], textures, relative)
+            if key not in materials:
+                materials[key] = self.lightmapped_material(*key, len(materials))
+            primitive["material"] = materials[key]
+        return mesh
+
+    def read_vec2(self, index):
+        accessor = self.doc["accessors"][index]
+        view = self.doc["bufferViews"][accessor["bufferView"]]
+        if accessor["componentType"] != 5126 or view.get("byteStride", 8) != 8:
+            raise SystemExit("Lightmap UVs must be tightly packed floats")
+        buffer = view["buffer"]
+        if buffer not in self.buffers:
+            self.buffers[buffer] = (self.export_dir / self.doc["buffers"][buffer]["uri"]).read_bytes()
+        offset = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+        values = np.frombuffer(self.buffers[buffer], dtype="<f4", count=accessor["count"] * 2, offset=offset)
+        return values.reshape(-1, 2).astype(np.float64)
+
+    def append_vec2(self, values):
+        data = values.astype("<f4").tobytes()
+        self.doc["bufferViews"].append({"buffer": len(self.doc["buffers"]), "byteOffset": len(self.baked), "byteLength": len(data)})
+        self.baked += data
+        self.doc["accessors"].append(
+            {"bufferView": len(self.doc["bufferViews"]) - 1, "componentType": 5126, "count": len(values), "type": "VEC2"}
+        )
+        return len(self.doc["accessors"]) - 1
+
+    def lightmapped_material(self, source, textures, relative, variant):
+        material = copy.deepcopy(self.doc["materials"][source])
+        material["name"] = f"{material.get('name', 'material')}#{variant}"
+        material["extras"]["lightmapped"] = True
+        material["extras"]["secondLightmapTransform"] = list(relative)
+        if textures[0] is not None:
+            material["occlusionTexture"] = {"index": textures[0], "texCoord": 1}
+        if len(textures) > 1 and textures[1] is not None:
+            self.use_extension("KHR_materials_clearcoat")
+            material.setdefault("extensions", {})["KHR_materials_clearcoat"] = {
+                "clearcoatFactor": 1,
+                "clearcoatTexture": {"index": textures[1], "texCoord": 1},
+            }
+        self.doc["materials"].append(material)
+        return len(self.doc["materials"]) - 1
+
+    def add_outlines(self):
+        by_name = {m.get("name"): i for i, m in enumerate(self.doc.get("materials", []))}
+        added = 0
+        for mesh in self.doc["meshes"]:
+            for primitive in list(mesh["primitives"]):
+                name = self.doc["materials"][primitive["material"]].get("name")
+                outline = by_name.get(f"{name}OL")
+                if outline is None:
+                    continue
+                mesh["primitives"].append({**primitive, "material": outline})
+                added += 1
+        return added
 
     def texture_slots(self):
         for material in self.doc.get("materials", []):
@@ -171,6 +252,7 @@ class PackBuilder:
                 (material, "normalTexture"),
                 (material, "occlusionTexture"),
                 (material, "emissiveTexture"),
+                (material.get("extensions", {}).get("KHR_materials_clearcoat", {}), "clearcoatTexture"),
             ):
                 if key in owner:
                     yield owner[key]
@@ -198,17 +280,21 @@ class PackBuilder:
             self.doc.pop("textures", None)
             self.doc.pop("images", None)
 
-    def pack_model(self, texture_flags):
-        flags = list(GLTFPACK_FLAGS)
+    def pack_model(self, geometry_flags, texture_flags):
+        self.prune_textures()
+        flags = [*GLTFPACK_FLAGS, *geometry_flags]
         if self.compress_textures:
             flags += ["-tc", *texture_flags]
-        with tempfile.NamedTemporaryFile("w", suffix=".gltf", dir=self.export_dir, delete=False, encoding="utf-8") as handle:
-            json.dump(self.doc, handle)
-            temporary = pathlib.Path(handle.name)
-        try:
-            self.run_gltfpack(temporary, self.staging / "model.glb", flags)
-        finally:
-            temporary.unlink(missing_ok=True)
+        with tempfile.TemporaryDirectory(dir=self.export_dir) as temp:
+            work = pathlib.Path(temp)
+            for item in [*self.doc.get("images", []), *self.doc["buffers"]]:
+                item["uri"] = f"../{item['uri']}"
+            if self.baked:
+                (work / "baked.bin").write_bytes(self.baked)
+                self.doc["buffers"].append({"uri": "baked.bin", "byteLength": len(self.baked)})
+            source = work / "model.gltf"
+            source.write_text(json.dumps(self.doc), encoding="utf-8")
+            self.run_gltfpack(source, self.staging / "model.glb", flags)
         return "model.glb"
 
     def thumbnail(self, image_path, width=640):
@@ -220,16 +306,21 @@ class PackBuilder:
         return "thumb.webp"
 
 
-def read_glb(path):
-    data = pathlib.Path(path).read_bytes()
-    length = struct.unpack_from("<I", data, 12)[0]
-    document = json.loads(data[20:20 + length])
-    offset = 20 + length
-    binary = b""
-    if offset + 8 <= len(data):
-        chunk_length = struct.unpack_from("<I", data, offset)[0]
-        binary = data[offset + 8:offset + 8 + chunk_length]
-    return {"json": document, "binary": binary}
+def node_matrix(node):
+    if "matrix" in node:
+        return np.array(node["matrix"], dtype=np.float64).reshape(4, 4).T
+    x, y, z, w = node.get("rotation", (0.0, 0.0, 0.0, 1.0))
+    rotation = np.array(
+        [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+        ]
+    )
+    matrix = np.eye(4)
+    matrix[:3, :3] = rotation * np.array(node.get("scale", (1.0, 1.0, 1.0)))
+    matrix[:3, 3] = node.get("translation", (0.0, 0.0, 0.0))
+    return matrix
 
 
 def write_pack(staging, manifest, output):
@@ -258,27 +349,81 @@ def scene_metadata(tables, scene_id):
     }
 
 
+def camera_settings(builder, name):
+    index = next((i for i, n in enumerate(builder.doc["nodes"]) if n.get("name") == name), None)
+    if index is None:
+        raise SystemExit(f"Camera node {name} not found")
+    node = builder.doc["nodes"][index]
+    world = builder.world_matrix(index)
+    scripts = node.get("extras", {}).get("scripts", {})
+    lens = scripts.get("CinemachineVirtualCamera", {}).get("m_Lens", {})
+    gyro = scripts.get("XCameraGyroController", {})
+    return {
+        "position": world[:3, 3].tolist(),
+        "forward": (world[:3, 2] / np.linalg.norm(world[:3, 2])).tolist(),
+        "up": (world[:3, 1] / np.linalg.norm(world[:3, 1])).tolist(),
+        "fov": lens.get("FieldOfView", 52.0),
+        "near": lens.get("NearClipPlane", 0.3),
+        "far": lens.get("FarClipPlane", 3000.0),
+        "gyroVertical": gyro.get("VRotateRateScale", 0.0),
+        "gyroHorizontal": gyro.get("HRotateRateScale", 0.0),
+    }
+
+
+def light_direction(builder):
+    for index, node in enumerate(builder.doc["nodes"]):
+        if node.get("extras", {}).get("light", {}).get("type") == 1:
+            forward = builder.world_matrix(index)[:3, 2]
+            return (forward / np.linalg.norm(forward)).tolist()
+    return [0.0, -1.0, 0.0]
+
+
+def fog_settings(settings):
+    if not settings.get("Fog"):
+        return None
+    distance = settings.get("FogLinear", {})
+    height = settings.get("FogLinearHeight", {})
+    return {
+        "distance": {
+            "color": distance.get("LinearFogColor"),
+            "start": distance.get("LinearFogStart", 0.0),
+            "end": distance.get("LinearFogEnd", 0.0),
+            "intensity": settings.get("DistanceFogIntensity", 1.0) if settings.get("DistanceFog") else 0.0,
+        },
+        "height": {
+            "color": height.get("LinearFogColor"),
+            "start": height.get("LinearFogStart", 0.0),
+            "end": height.get("LinearFogEnd", 0.0),
+            "intensity": settings.get("HeightFogIntensity", 1.0) if settings.get("HeightFog") else 0.0,
+            "distanceImpact": settings.get("HeightFogDistanceImpact", 0.0),
+        },
+    }
+
+
 def build_scene(args):
     meta = scene_metadata(args.tables, args.scene_id)
     with tempfile.TemporaryDirectory() as temp:
         staging = pathlib.Path(temp)
         builder = PackBuilder(args.export, staging, gltfpack_command(args.gltfpack), args.compress_textures)
-        lightmap_sets = builder.detach_extra_textures()
-        scene_extras = builder.doc["scenes"][0].get("extras", {})
-        model = builder.pack_model(["-tu", "normal"])
+        builder.assign_material_textures()
+        builder.separate_color_and_data()
+        settings = builder.doc["scenes"][0].get("extras", {}).get("sceneSettings", {})
+        camera = camera_settings(builder, args.camera)
+        sunlight = light_direction(builder)
+        set_count = builder.flatten_scene()
+        model = builder.pack_model(SCENE_GEOMETRY_FLAGS, ["-tu", "normal,attrib"])
         thumb = builder.thumbnail(args.thumb)
 
         state_names = meta["states"] or [meta["name"]]
         states = []
-        for index, lightmap_set in enumerate(lightmap_sets or [None]):
+        for index in range(max(set_count, 1)):
             states.append(
                 {
                     "id": f"state{index}",
                     "name": state_names[index] if index < len(state_names) else f"State {index + 1}",
-                    "lightmapSet": index if lightmap_set else None,
+                    "lightmapSet": index if set_count else None,
                 }
             )
-        settings = scene_extras.get("sceneSettings", {})
         manifest = {
             "format": FORMAT_VERSION,
             "type": "scene",
@@ -287,11 +432,14 @@ def build_scene(args):
             "description": meta["description"],
             "model": model,
             "thumb": thumb,
-            "camera": args.camera,
+            "camera": camera,
+            "stage": json.loads(pathlib.Path(args.stage).read_text(encoding="utf-8")),
             "states": states,
             "stateSwitch": "gyro" if len(states) > 1 else None,
-            "lightmaps": {**RGBM, "sets": lightmap_sets},
+            "lightmaps": {**RGBM, "count": set_count},
+            "fog": fog_settings(settings),
             "lighting": {
+                "lightDirection": sunlight,
                 "ambientColor": settings.get("XGlobalAmbientColor"),
                 "ambientIntensity": settings.get("XGlobalAmbientIntensity"),
                 "lightColor": settings.get("XGlobalLightColor"),
@@ -322,6 +470,64 @@ def cue_lookup(tables):
             if len(row) > 2:
                 cues[row[0]] = (sheets.get(row[1], ""), row[2])
     return cues
+
+
+def unity_euler(x, y, z):
+    x, y, z = (np.radians(v) for v in (x, y, z))
+    pitch = np.array([[1, 0, 0], [0, np.cos(x), -np.sin(x)], [0, np.sin(x), np.cos(x)]])
+    yaw = np.array([[np.cos(y), 0, np.sin(y)], [0, 1, 0], [-np.sin(y), 0, np.cos(y)]])
+    roll = np.array([[np.cos(z), -np.sin(z), 0], [np.sin(z), np.cos(z), 0], [0, 0, 1]])
+    return yaw @ pitch @ roll
+
+
+def row_vector(row, prefix, suffix=""):
+    return [float(row.get(f"{prefix}{axis}{suffix}") or 0) for axis in "XYZ"]
+
+
+def mirrored(vector):
+    return [-float(vector[0]), float(vector[1]), float(vector[2])]
+
+
+def camera_override(row):
+    if row is None:
+        return None
+    slot = next((i for i in range(12) if row.get(f"CameraName[{i}]") == STAGE_CAMERA), None)
+    if slot is None:
+        return None
+    suffix = f"[{slot}]"
+    axes = unity_euler(*row_vector(row, "Rotation", suffix))
+    camera = {
+        "position": mirrored(row_vector(row, "Position", suffix)),
+        "forward": mirrored(axes[:, 2]),
+        "up": mirrored(axes[:, 1]),
+    }
+    fov = float(row.get(f"FieldOfView{suffix}") or 0)
+    if fov > 0:
+        camera["fov"] = fov
+    return camera
+
+
+def character_placements(tables, character_id, model):
+    folder = tables_root(tables) / "client/ui"
+    transforms = read_rows(folder / "uimodeltransform.csv")
+    model_cameras = read_rows(folder / "uimodelcamera.csv")
+    character_cameras = read_rows(folder / "uispecialmodelcamera.csv")
+    placements = {}
+    for orientation, screen in PLACEMENT_SCREENS.items():
+        def on_screen(rows, column, value):
+            return next((r for r in rows if r["UiName"] == screen and r[column].lower() == value.lower()), None)
+
+        row = on_screen(transforms, "ModelName", model) or {}
+        axes = unity_euler(*row_vector(row, "Rotation"))
+        camera = camera_override(on_screen(character_cameras, "CharacterId", str(character_id)))
+        placements[orientation] = {
+            "position": mirrored(row_vector(row, "Position")),
+            "forward": mirrored(axes[:, 2]),
+            "up": mirrored(axes[:, 1]),
+            "scale": float(row.get("ScaleX") or 0) or 1.0,
+            "camera": camera or camera_override(on_screen(model_cameras, "ModelName", model)),
+        }
+    return placements
 
 
 def character_metadata(tables, character_id, lang):
@@ -386,9 +592,13 @@ def build_character(args):
     with tempfile.TemporaryDirectory() as temp:
         staging = pathlib.Path(temp)
         builder = PackBuilder(args.export, staging, gltfpack_command(args.gltfpack), args.compress_textures)
-        builder.detach_extra_textures()
+        prefab = builder.doc["scenes"][0].get("extras", {}).get("source", "")
+        placements = character_placements(args.tables, args.character_id, pathlib.PurePosixPath(prefab).stem)
+        builder.assign_material_textures()
+        builder.separate_color_and_data()
+        outlines = builder.add_outlines()
         animations = [a["name"] for a in builder.doc.get("animations", [])]
-        model = builder.pack_model(["-tu"])
+        model = builder.pack_model(CHARACTER_GEOMETRY_FLAGS, ["-tu"])
         thumb = builder.thumbnail(args.thumb)
 
         reactions = []
@@ -416,9 +626,11 @@ def build_character(args):
             "thumb": thumb,
             "voiceLanguage": args.lang,
             "animations": {"idle": args.idle if args.idle in animations else (animations[0] if animations else None), "all": animations},
+            "placements": placements,
             "reactions": reactions,
         }
         output = write_pack(staging, manifest, pathlib.Path(args.output) / f"character-{args.character_id}.grpack")
+    print(f"{outlines} outline primitive(s) added", file=sys.stderr)
     if missing_voices:
         print(f"{missing_voices} reaction(s) have no voice file", file=sys.stderr)
     return output, manifest
@@ -438,6 +650,7 @@ def main():
         if kind == "scene":
             command.add_argument("--scene-id", required=True)
             command.add_argument("--camera", default="CamFarMain")
+            command.add_argument("--stage", required=True, help="Stage file written by export_stage.py")
         else:
             command.add_argument("--character-id", required=True)
             command.add_argument("--voices", help="Audio output directory of pgrasset extract (holds <lang>/<sheet>/<cue>.wav)")

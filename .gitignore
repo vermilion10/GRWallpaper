@@ -1,6 +1,7 @@
 work/
 *.grpack
 .gradle/
+.kotlin/
 build/
 local.properties
 .idea/

@@ -1,0 +1,31 @@
+material {
+    name : grsky,
+    shadingModel : unlit,
+    blending : opaque,
+    culling : none,
+    depthWrite : false,
+    flipUV : false,
+    variantFilter : [ fog, vsm, ssr, stereo ],
+    parameters : [
+    { type : float4, name : baseColorFactor },
+    { type : float3, name : emissiveFactor },
+    { type : float, name : metallicFactor },
+    { type : float, name : roughnessFactor },
+    { type : float, name : normalScale },
+    { type : float, name : aoStrength },
+    { type : float, name : clearCoatFactor },
+    { type : float, name : clearCoatRoughnessFactor },
+    { type : float3, name : horizonColor },
+    { type : float3, name : zenithColor }
+    ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec3 direction = normalize(getWorldPosition() - getWorldCameraPosition());
+        float height = saturate(direction.y);
+        vec3 color = mix(materialParams.horizonColor, materialParams.zenithColor, 1.0 - exp(-3.0 * height));
+        material.baseColor = vec4(color, 1.0);
+    }
+}

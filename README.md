@@ -15,7 +15,7 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 
 ## Status
 
-Early development. The asset pipeline is being built first; the Android app follows.
+Early development. The asset pipeline builds scene and character packs, and the app previews them in 3D with both lighting states and touch-reaction animations. The live wallpaper service, in-app pack import, customization and voice playback are not available yet.
 
 ## How it works
 
@@ -33,7 +33,7 @@ Asset packs (`.grpack`) are zip files holding GLB models, KTX2 textures, Opus au
 ## Requirements
 
 - Android 12 (API 31) or newer, with OpenGL ES 3.0
-- To build packs: Python 3.11+ with [uv](https://docs.astral.sh/uv/), [Blender](https://www.blender.org/) 4.2 or newer, [KTX-Software](https://github.com/KhronosGroup/KTX-Software) and ffmpeg
+- To build packs: Python 3.11+ with [uv](https://docs.astral.sh/uv/), [Blender](https://www.blender.org/) 4.2 or newer, a native [gltfpack](https://github.com/zeux/meshoptimizer/releases) and ffmpeg
 
 ## Building packs
 
@@ -67,18 +67,36 @@ Render the character posed at a frame of one of its clips:
 blender -b --factory-startup -P pipeline/blender/preview_character.py -- out/character/character.gltf preview.png --clip UiStand1 --frame 40
 ```
 
-Bundle an export into a `.grpack`. Meshes are compressed with [gltfpack](https://github.com/zeux/meshoptimizer) (fetched through `npx` when it isn't installed), and names, states, subtitles and voice cues come from the game tables. Lightmaps and material-specific textures are stored next to the model and referenced from `manifest.json`:
+Export the stage: the camera that frames the character and the point it stands on, taken from the UI model prefab the game pairs with the scene:
 
 ```bash
-uv run pipeline/build_pack.py scene --export out/scene --tables path/to/tables --scene-id 14000018 --thumb preview.png --output packs
-uv run pipeline/build_pack.py character --export out/character --tables path/to/tables --character-id 1021001 --voices path/to/voice/wavs --output packs
+uv run pipeline/export_stage.py path/to/decrypted uimodelphotograph.prefab --output out/stage.json
 ```
 
-Pass `--compress-textures` with a native gltfpack build (`--gltfpack path/to/gltfpack`) to encode textures as KTX2.
+Bundle an export into a `.grpack`. Scene objects are merged by material with their lightmap placement baked in, and hidden objects are left out. Meshes are compressed with [gltfpack](https://github.com/zeux/meshoptimizer). Names, states, subtitles, voice cues and per-character camera and position adjustments come from the game tables:
+
+```bash
+uv run pipeline/build_pack.py scene --export out/scene --tables path/to/tables --scene-id 14000018 --stage out/stage.json --thumb preview.png --gltfpack path/to/gltfpack --compress-textures --output packs
+uv run pipeline/build_pack.py character --export out/character --tables path/to/tables --character-id 1021001 --voices path/to/voice/wavs --gltfpack path/to/gltfpack --compress-textures --output packs
+```
+
+`--compress-textures` encodes textures as KTX2 and needs a native gltfpack build.
 
 ## Building the app
 
-The Android project (`android/`) is in progress.
+Building needs JDK 21 and the Android SDK (platform 37). Shaders are compiled during the build with a `matc` compiler that Gradle downloads.
+
+```bash
+cd android
+./gradlew :app:assembleDebug
+```
+
+Install the APK, then copy packs to the app's storage folder and open the app:
+
+```bash
+adb install app/build/outputs/apk/debug/app-debug.apk
+adb push scene.grpack character.grpack /sdcard/Android/data/dev.grwallpaper/files/packs/
+```
 
 ## Disclaimer
 

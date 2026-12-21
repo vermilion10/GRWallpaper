@@ -1,0 +1,94 @@
+material {
+    name : grtoon,
+    shadingModel : unlit,
+    blending : ${BLENDING},
+    doubleSided : false,
+    flipUV : false,
+    requires : [ uv0, tangents, color ],
+    variantFilter : [ fog, vsm, ssr, stereo ],
+    parameters : [
+    { type : mat3, name : baseColorUvMatrix, precision : high },
+    { type : mat3, name : metallicRoughnessUvMatrix },
+    { type : mat3, name : normalUvMatrix },
+    { type : mat3, name : occlusionUvMatrix },
+    { type : mat3, name : emissiveUvMatrix },
+    { type : mat3, name : clearCoatUvMatrix },
+    { type : float4, name : baseColorFactor },
+    { type : float3, name : emissiveFactor },
+    { type : float, name : metallicFactor },
+    { type : float, name : roughnessFactor },
+    { type : float, name : normalScale },
+    { type : float, name : aoStrength },
+    { type : float, name : clearCoatFactor },
+    { type : float, name : clearCoatRoughnessFactor },
+    { type : float3, name : firstShadowColor },
+    { type : float3, name : secondShadowColor },
+    { type : float4, name : shadowParams },
+    { type : float4, name : specularColor },
+    { type : float4, name : rimColor },
+    { type : float2, name : rimRange },
+    { type : float2, name : rampParams },
+    { type : float3, name : characterLight },
+    { type : float3, name : lightDirection },
+    { type : sampler2d, name : baseColorMap },
+    { type : sampler2d, name : normalMap },
+    { type : sampler2d, name : metallicRoughnessMap },
+    { type : sampler2d, name : emissiveMap }
+    ]
+}
+
+fragment {
+    float antialiasedStep(float edge, float value) {
+        float width = max(fwidth(value), 0.004);
+        return smoothstep(edge - width, edge + width, value);
+    }
+
+    void material(inout MaterialInputs material) {
+        highp vec2 uv = getUV0();
+        material.normal = texture(materialParams_normalMap, uv).xyz * 2.0 - 1.0;
+        material.normal.xy *= materialParams.normalScale;
+        prepareMaterial(material);
+
+        vec4 base = texture(materialParams_baseColorMap, uv) * materialParams.baseColorFactor;
+        vec4 mask = texture(materialParams_metallicRoughnessMap, uv);
+        vec3 n = getWorldNormalVector();
+        vec3 v = getWorldViewVector();
+        vec3 l = -materialParams.lightDirection;
+        float halfLambert = dot(n, l) * 0.5 + 0.5;
+
+        float vertexShade = materialParams.shadowParams.w > 0.5 ? getColor().r * 2.0 : 1.0;
+        float shade = saturate(mask.g * vertexShade);
+        float threshold = shade > 0.5 ? shade * 1.2 - 0.1 : shade * 1.25 - 0.125;
+        float lit = antialiasedStep(materialParams.shadowParams.x, (threshold + halfLambert) * 0.5);
+        lit *= step(0.09, shade);
+        float mid = antialiasedStep(materialParams.shadowParams.y, (shade + halfLambert) * 0.5);
+        vec3 shadow = mix(materialParams.secondShadowColor, materialParams.firstShadowColor, max(mid, step(0.09, shade)));
+
+        if (materialParams.rampParams.x > 0.0) {
+            vec3 ramp = texture(materialParams_emissiveMap, vec2(halfLambert, 0.5)).rgb;
+            shadow = mix(shadow, shadow * ramp, materialParams.rampParams.x);
+        }
+
+        vec3 color = base.rgb * mix(shadow, vec3(1.0), lit);
+
+        vec3 h = normalize(l + v);
+        float glint = pow(max(dot(n, h), 0.001), materialParams.specularColor.w);
+        color += materialParams.specularColor.rgb * mask.r * step(1.0 - mask.b, glint) * lit;
+
+        float rim = 1.0 - saturate(dot(n, v));
+        color += base.rgb * materialParams.rimColor.rgb * materialParams.rimColor.w
+            * smoothstep(materialParams.rimRange.x, materialParams.rimRange.y, rim) * lit;
+
+        if (materialParams.rampParams.y > 0.0) {
+            vec3 viewNormal = (getViewFromWorldMatrix() * vec4(n, 0.0)).xyz;
+            color += texture(materialParams_emissiveMap, viewNormal.xy * 0.5 + 0.5).rgb;
+        }
+
+        color *= materialParams.characterLight;
+#if defined(BLEND_MODE_TRANSPARENT)
+        material.baseColor = vec4(color * base.a, base.a);
+#else
+        material.baseColor = vec4(color, 1.0);
+#endif
+    }
+}

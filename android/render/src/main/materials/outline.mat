@@ -1,0 +1,40 @@
+material {
+    name : groutline,
+    shadingModel : unlit,
+    blending : opaque,
+    culling : front,
+    flipUV : false,
+    requires : [ tangents, color ],
+    variantFilter : [ fog, vsm, ssr, stereo ],
+    parameters : [
+    { type : float4, name : baseColorFactor },
+    { type : float3, name : emissiveFactor },
+    { type : float, name : metallicFactor },
+    { type : float, name : roughnessFactor },
+    { type : float, name : normalScale },
+    { type : float, name : aoStrength },
+    { type : float, name : clearCoatFactor },
+    { type : float, name : clearCoatRoughnessFactor },
+    { type : float3, name : outlineColor },
+    { type : float, name : outlineWidth, precision : high },
+    { type : float, name : useVertexWidth }
+    ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp float distanceToCamera = length(material.worldPosition.xyz - getWorldCameraPosition());
+        highp float width = materialParams.outlineWidth * distanceToCamera / getClipFromViewMatrix()[1][1];
+        if (materialParams.useVertexWidth > 0.5) {
+            width *= material.color.b;
+        }
+        material.worldPosition.xyz += normalize(material.worldNormal) * width;
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(materialParams.outlineColor, 1.0);
+    }
+}
