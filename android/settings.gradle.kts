@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "GRWallpaper"
-include(":app", ":render", ":packs")
+include(":app", ":render", ":packs", ":wallpaper")

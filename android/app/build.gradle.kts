@@ -21,6 +21,7 @@ android {
 dependencies {
     implementation(project(":render"))
     implementation(project(":packs"))
+    implementation(project(":wallpaper"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(libs.compose.ui)

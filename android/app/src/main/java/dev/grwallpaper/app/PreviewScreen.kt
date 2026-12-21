@@ -1,12 +1,18 @@
 package dev.grwallpaper.app
 
-import android.util.Log
+import android.app.WallpaperManager
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -15,10 +21,12 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,42 +35,50 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import dev.grwallpaper.packs.PackArchive
+import dev.grwallpaper.packs.PackLibrary
 import dev.grwallpaper.packs.PackManifest
 import dev.grwallpaper.packs.PackType
 import dev.grwallpaper.render.GrSurfaceView
-import java.io.File
-import java.nio.ByteBuffer
+import dev.grwallpaper.wallpaper.GrWallpaperService
+import dev.grwallpaper.wallpaper.WallpaperSettings
+import dev.grwallpaper.wallpaper.WallpaperSettingsStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun PreviewScreen(packDirectory: File) {
+fun PreviewScreen() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val library = remember { PackLibrary(context) }
+    val store = remember { WallpaperSettingsStore(context) }
+    val settings by store.settings.collectAsState(WallpaperSettings())
     val surface = remember { GrSurfaceView(context) }
+    val renderer = surface.loop.renderer
     val loaded = remember { mutableStateMapOf<PackType, PackManifest>() }
     var expected by remember { mutableStateOf<Int?>(null) }
-    var state by remember { mutableIntStateOf(0) }
     var reaction by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(packDirectory) {
-        surface.renderer.onModelReady = { loaded[it.type] = it }
-        val packs = withContext(Dispatchers.IO) { readPacks(packDirectory) }
+    LaunchedEffect(library) {
+        renderer.onModelReady = { loaded[it.type] = it }
+        val packs = withContext(Dispatchers.IO) { library.loadSelected() }
         expected = packs.size
-        packs.forEach { (manifest, model) -> surface.renderer.load(manifest, model) }
+        packs.forEach { renderer.load(it.manifest, it.model) }
     }
 
+    LaunchedEffect(settings.sceneState) { renderer.setSceneState(settings.sceneState) }
+
     LifecycleResumeEffect(surface) {
-        surface.resume()
-        onPauseOrDispose { surface.pause() }
+        surface.loop.resume()
+        onPauseOrDispose { surface.loop.pause() }
     }
 
     MaterialTheme(colorScheme = darkColorScheme()) {
         Box(Modifier.fillMaxSize()) {
-            AndroidView(factory = { surface }, modifier = Modifier.fillMaxSize(), onRelease = { it.release() })
+            AndroidView(factory = { surface }, modifier = Modifier.fillMaxSize(), onRelease = { it.loop.release() })
             when (expected) {
                 0 -> Text(
-                    text = "No packs found. Copy .grpack files to\n$packDirectory",
+                    text = "No packs found. Copy .grpack files to\n${library.directory}",
                     color = Color.White,
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
                 )
@@ -75,29 +91,34 @@ fun PreviewScreen(packDirectory: File) {
             ) {
                 val states = loaded[PackType.SCENE]?.states.orEmpty()
                 if (states.size > 1) {
+                    val state = settings.sceneState % states.size
                     FilledTonalButton(onClick = {
-                        state = (state + 1) % states.size
-                        surface.renderer.setSceneState(state)
+                        scope.launch { store.setSceneState((state + 1) % states.size) }
                     }) { Text(states[state].name) }
                 }
                 val animations = loaded[PackType.CHARACTER]?.reactions.orEmpty().mapNotNull { it.animation }
                 if (animations.isNotEmpty()) {
                     FilledTonalButton(onClick = {
-                        surface.renderer.play(animations[reaction % animations.size])
+                        renderer.play(animations[reaction % animations.size])
                         reaction++
                     }) { Text("Play reaction") }
+                }
+                if (PackType.SCENE in loaded) {
+                    Button(onClick = { openWallpaperPicker(context) }) { Text("Set wallpaper") }
                 }
             }
         }
     }
 }
 
-private fun readPacks(directory: File): List<Pair<PackManifest, ByteBuffer>> =
-    directory.listFiles { file -> file.extension == "grpack" }.orEmpty()
-        .mapNotNull { file ->
-            runCatching { PackArchive(file).use { it.manifest to it.readBuffer(it.manifest.model) } }
-                .onFailure { Log.e("GRWallpaper", "Could not read ${file.name}", it) }
-                .getOrNull()
-        }
-        .distinctBy { it.first.type }
-        .sortedBy { it.first.type }
+private fun openWallpaperPicker(context: Context) {
+    val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(
+        WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+        ComponentName(context, GrWallpaperService::class.java),
+    )
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, "This device has no live wallpaper picker", Toast.LENGTH_LONG).show()
+    }
+}

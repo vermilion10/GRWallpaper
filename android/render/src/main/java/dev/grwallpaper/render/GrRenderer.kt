@@ -50,6 +50,11 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         stateTarget = index.coerceIn(0, 1).toFloat()
     }
 
+    fun setTilt(horizontalDegrees: Float, verticalDegrees: Float, scenePanDegrees: Float) {
+        sceneLayer.setTilt(horizontalDegrees + scenePanDegrees, verticalDegrees)
+        characterLayer.setTilt(horizontalDegrees, verticalDegrees)
+    }
+
     fun play(animation: String) {
         val model = characterModel ?: return
         val index = model.animations.indexOf(animation)

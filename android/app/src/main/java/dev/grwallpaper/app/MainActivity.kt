@@ -9,7 +9,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val packDirectory = checkNotNull(getExternalFilesDir("packs"))
-        setContent { PreviewScreen(packDirectory) }
+        setContent { PreviewScreen() }
     }
 }

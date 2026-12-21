@@ -15,6 +15,8 @@ internal class RenderLayer(private val engine: Engine, colorGrading: ColorGradin
     private val cameraEntity = EntityManager.get().create()
     private val camera = engine.createCamera(cameraEntity)
     private var lens = PackCamera()
+    private var horizontalSway = 0f
+    private var verticalSway = 0f
     private var width = 0
     private var height = 0
 
@@ -29,11 +31,14 @@ internal class RenderLayer(private val engine: Engine, colorGrading: ColorGradin
 
     fun setCamera(settings: PackCamera) {
         lens = settings
-        val eye = DoubleArray(3) { settings.position[it].toDouble() }
-        val target = DoubleArray(3) { eye[it] + settings.forward[it] }
-        val up = DoubleArray(3) { settings.up[it].toDouble() }
-        camera.lookAt(eye, target, up)
+        updateView()
         updateProjection()
+    }
+
+    fun setTilt(horizontalDegrees: Float, verticalDegrees: Float) {
+        horizontalSway = horizontalDegrees
+        verticalSway = verticalDegrees
+        updateView()
     }
 
     fun resize(width: Int, height: Int) {
@@ -48,6 +53,19 @@ internal class RenderLayer(private val engine: Engine, colorGrading: ColorGradin
         engine.destroyScene(scene)
         engine.destroyCameraComponent(cameraEntity)
         EntityManager.get().destroy(cameraEntity)
+    }
+
+    private fun updateView() {
+        val forward = lens.forward.toFloatArray()
+        val up = lens.up.toFloatArray()
+        val yaw = Math.toRadians((horizontalSway * lens.gyroHorizontal).toDouble()).toFloat()
+        val pitch = Math.toRadians((verticalSway * lens.gyroVertical).toDouble()).toFloat()
+        val yawed = rotate(forward, up, yaw)
+        val right = cross(yawed, up)
+        val direction = rotate(yawed, right, pitch)
+        val eye = DoubleArray(3) { lens.position[it].toDouble() }
+        val target = DoubleArray(3) { eye[it] + direction[it] }
+        camera.lookAt(eye, target, DoubleArray(3) { up[it].toDouble() })
     }
 
     private fun updateProjection() {

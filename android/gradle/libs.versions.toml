@@ -5,6 +5,7 @@ filament = "1.82.0"
 composeBom = "2026.09.00"
 activity = "1.13.1"
 lifecycle = "2.10.0"
+datastore = "1.2.0"
 serialization = "1.9.0"
 coroutines = "1.10.2"
 junit = "4.13.2"
@@ -15,6 +16,7 @@ filament-gltfio = { module = "com.google.android.filament:gltfio-android", versi
 filament-utils = { module = "com.google.android.filament:filament-utils-android", version.ref = "filament" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 androidx-lifecycle-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-ui = { module = "androidx.compose.ui:ui" }

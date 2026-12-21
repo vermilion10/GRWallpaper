@@ -1,0 +1,111 @@
+package dev.grwallpaper.wallpaper
+
+import android.app.WallpaperColors
+import android.graphics.BitmapFactory
+import android.os.PowerManager
+import android.service.wallpaper.WallpaperService
+import android.view.SurfaceHolder
+import dev.grwallpaper.packs.LoadedPack
+import dev.grwallpaper.packs.PackLibrary
+import dev.grwallpaper.packs.PackType
+import dev.grwallpaper.render.RenderLoop
+import kotlin.math.min
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class GrWallpaperService : WallpaperService() {
+    override fun onCreateEngine(): Engine = GrEngine()
+
+    private inner class GrEngine : Engine() {
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val power = getSystemService(PowerManager::class.java)
+        private val gyro = GyroTilt(this@GrWallpaperService) { horizontal, vertical ->
+            gyroHorizontal = horizontal
+            gyroVertical = vertical
+            updateTilt()
+        }
+
+        private var loop: RenderLoop? = null
+        private var settings = WallpaperSettings()
+        private var colors: WallpaperColors? = null
+        private var gyroHorizontal = 0f
+        private var gyroVertical = 0f
+        private var scenePan = 0f
+
+        override fun onCreate(surfaceHolder: SurfaceHolder) {
+            super.onCreate(surfaceHolder)
+            val loop = RenderLoop(this@GrWallpaperService).also { loop = it }
+            loop.attachTo(surfaceHolder)
+            scope.launch {
+                WallpaperSettingsStore(this@GrWallpaperService).settings.collect {
+                    settings = it
+                    applySettings()
+                }
+            }
+            scope.launch {
+                val packs = withContext(Dispatchers.IO) { PackLibrary(this@GrWallpaperService).loadSelected() }
+                packs.forEach { loop.renderer.load(it.manifest, it.model) }
+                colors = withContext(Dispatchers.Default) { paletteOf(packs) }
+                notifyColorsChanged()
+            }
+        }
+
+        override fun onVisibilityChanged(visible: Boolean) {
+            val loop = loop ?: return
+            if (visible) {
+                applySettings()
+                gyro.start()
+                loop.resume()
+            } else {
+                loop.pause()
+                gyro.stop()
+            }
+        }
+
+        override fun onOffsetsChanged(
+            xOffset: Float,
+            yOffset: Float,
+            xOffsetStep: Float,
+            yOffsetStep: Float,
+            xPixelOffset: Int,
+            yPixelOffset: Int,
+        ) {
+            scenePan = if (xOffsetStep > 0f) (0.5f - xOffset) * PAGE_PAN_DEGREES else 0f
+            updateTilt()
+        }
+
+        override fun onComputeColors(): WallpaperColors? = colors
+
+        override fun onDestroy() {
+            scope.cancel()
+            gyro.stop()
+            loop?.release()
+            loop = null
+            super.onDestroy()
+        }
+
+        private fun applySettings() {
+            val loop = loop ?: return
+            loop.frameRate = if (power.isPowerSaveMode) min(settings.frameRate, SAVER_FRAME_RATE) else settings.frameRate
+            loop.renderer.setSceneState(settings.sceneState)
+        }
+
+        private fun updateTilt() {
+            loop?.renderer?.setTilt(gyroHorizontal, gyroVertical, scenePan)
+        }
+    }
+
+    private fun paletteOf(packs: List<LoadedPack>): WallpaperColors? {
+        val bytes = packs.firstOrNull { it.manifest.type == PackType.SCENE }?.thumbnail ?: return null
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let(WallpaperColors::fromBitmap)
+    }
+
+    private companion object {
+        const val PAGE_PAN_DEGREES = 24f
+        const val SAVER_FRAME_RATE = 15
+    }
+}

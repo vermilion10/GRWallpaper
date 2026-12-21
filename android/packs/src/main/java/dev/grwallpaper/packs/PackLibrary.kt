@@ -1,0 +1,33 @@
+package dev.grwallpaper.packs
+
+import android.content.Context
+import android.util.Log
+import java.io.File
+import java.nio.ByteBuffer
+
+class LoadedPack(val manifest: PackManifest, val model: ByteBuffer, val thumbnail: ByteArray?)
+
+class PackLibrary(context: Context) {
+    val directory: File = checkNotNull(context.getExternalFilesDir("packs")) { "External storage is unavailable" }
+
+    fun loadSelected(): List<LoadedPack> =
+        directory.listFiles { file -> file.extension == "grpack" }.orEmpty()
+            .sortedBy { it.name }
+            .mapNotNull(::identify)
+            .distinctBy { it.second }
+            .sortedBy { it.second }
+            .mapNotNull { (file, _) -> read(file) }
+
+    private fun identify(file: File): Pair<File, PackType>? =
+        attempt(file) { archive -> file to archive.manifest.type }
+
+    private fun read(file: File): LoadedPack? = attempt(file) { archive ->
+        val manifest = archive.manifest
+        LoadedPack(manifest, archive.readBuffer(manifest.model), manifest.thumb?.let(archive::readBytes))
+    }
+
+    private fun <T> attempt(file: File, block: (PackArchive) -> T): T? =
+        runCatching { PackArchive(file).use(block) }
+            .onFailure { Log.e("GRWallpaper", "Could not read ${file.name}", it) }
+            .getOrNull()
+}
