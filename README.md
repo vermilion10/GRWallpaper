@@ -98,7 +98,7 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 adb push scene.grpack character.grpack /sdcard/Android/data/dev.grwallpaper/files/packs/
 ```
 
-Tap **Set wallpaper** in the app to apply it. The wallpaper renders at 30 fps, drops to 15 fps while Battery Saver is on, and stops while it is hidden or the screen is off.
+Tap **Set wallpaper** in the app to apply it. The wallpaper renders at 30 fps and stops while it is hidden or the screen is off.
 
 ## Disclaimer
 

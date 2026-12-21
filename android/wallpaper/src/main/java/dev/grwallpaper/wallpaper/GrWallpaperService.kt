@@ -106,6 +106,6 @@ class GrWallpaperService : WallpaperService() {
 
     private companion object {
         const val PAGE_PAN_DEGREES = 24f
-        const val SAVER_FRAME_RATE = 15
+        const val SAVER_FRAME_RATE = 30
     }
 }
