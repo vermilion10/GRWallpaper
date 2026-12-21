@@ -13,7 +13,7 @@ import zlib
 import numpy as np
 import UnityPy
 
-from export_scene import SceneExporter, key_of
+from export_scene import ARRAY_BUFFER, SceneExporter, key_of
 
 TRANSFORM_CLASS = 4
 SKINNED_MESH_RENDERER_CLASS = 137
@@ -121,6 +121,18 @@ class CharacterExporter(SceneExporter):
                     self.pending_skins.append((index, component.read()))
         return index
 
+    def ensure_weights(self, mesh_index):
+        primitives = self.gltf.doc["meshes"][mesh_index]["primitives"]
+        if all("JOINTS_0" in p["attributes"] for p in primitives):
+            return
+        count = self.gltf.doc["accessors"][primitives[0]["attributes"]["POSITION"]]["count"]
+        joints = self.gltf.add_accessor(np.zeros((count, 4), dtype=np.uint16), "VEC4", ARRAY_BUFFER)
+        weights = np.zeros((count, 4), dtype=np.float32)
+        weights[:, 0] = 1.0
+        weights = self.gltf.add_accessor(weights, "VEC4", ARRAY_BUFFER)
+        for primitive in primitives:
+            primitive["attributes"] = {**primitive["attributes"], "JOINTS_0": joints, "WEIGHTS_0": weights}
+
     def build_skins(self, root_index):
         skins = []
         for node_index, renderer in self.pending_skins:
@@ -134,6 +146,7 @@ class CharacterExporter(SceneExporter):
             if not joints or any(j is None for j in joints):
                 print(f"skin on node {node_index}: unresolved bones", file=sys.stderr)
                 continue
+            self.ensure_weights(self.gltf.doc["nodes"][node_index]["mesh"])
             mesh = renderer.m_Mesh.deref().read()
             bind_poses = np.stack([convert_matrix(m) for m in mesh.m_BindPose]) if mesh.m_BindPose else None
             skin = {"joints": joints, "skeleton": root_index}

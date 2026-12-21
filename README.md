@@ -67,7 +67,14 @@ Render the character posed at a frame of one of its clips:
 blender -b --factory-startup -P pipeline/blender/preview_character.py -- out/character/character.gltf preview.png --clip UiStand1 --frame 40
 ```
 
-The pack builder (`pipeline/build_pack.py`) is in progress.
+Bundle an export into a `.grpack`. Meshes are compressed with [gltfpack](https://github.com/zeux/meshoptimizer) (fetched through `npx` when it isn't installed), and names, states, subtitles and voice cues come from the game tables. Lightmaps and material-specific textures are stored next to the model and referenced from `manifest.json`:
+
+```bash
+uv run pipeline/build_pack.py scene --export out/scene --tables path/to/tables --scene-id 14000018 --thumb preview.png --output packs
+uv run pipeline/build_pack.py character --export out/character --tables path/to/tables --character-id 1021001 --voices path/to/voice/wavs --output packs
+```
+
+Pass `--compress-textures` with a native gltfpack build (`--gltfpack path/to/gltfpack`) to encode textures as KTX2.
 
 ## Building the app
 
