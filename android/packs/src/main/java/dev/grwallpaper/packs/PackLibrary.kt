@@ -9,6 +9,7 @@ class LoadedPack(
     val manifest: PackManifest,
     val model: ByteBuffer,
     val images: Map<String, ByteArray>,
+    val effects: List<PackEmitter>,
     val thumbnail: ByteArray?,
 )
 
@@ -33,6 +34,7 @@ class PackLibrary(context: Context) {
             manifest = manifest,
             model = archive.readBuffer(manifest.model),
             images = images.distinct().associateWith(archive::readBytes),
+            effects = manifest.effects?.let { PackEmitter.parse(archive.readBytes(it).decodeToString()) }.orEmpty(),
             thumbnail = manifest.thumb?.let(archive::readBytes),
         )
     }

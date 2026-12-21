@@ -31,6 +31,7 @@ data class PackManifest(
     val lightmaps: PackLightmaps = PackLightmaps(),
     val skyFromWorld: List<Float>? = null,
     val postProcess: PackPostProcess? = null,
+    val effects: String? = null,
     val bgm: String? = null,
     val voiceLanguage: String? = null,
     val animations: PackAnimations = PackAnimations(),

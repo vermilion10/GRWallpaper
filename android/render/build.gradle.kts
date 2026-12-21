@@ -70,6 +70,9 @@ abstract class CompileMaterials @Inject constructor(private val exec: ExecOperat
 val opaque = "blending : opaque,"
 val layered = "blending : custom, blendFunction : { srcRGB : one, srcA : srcAlpha, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },"
 
+val alphaBlend = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : srcAlpha, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },"
+val additive = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : srcAlpha, dstRGB : one, dstA : one },"
+
 val compileMaterials = tasks.register<CompileMaterials>("compileMaterials") {
     compiler.from(matc)
     sources.set(layout.projectDirectory.dir("src/main/materials"))
@@ -80,6 +83,8 @@ val compileMaterials = tasks.register<CompileMaterials>("compileMaterials") {
             "scene_blend" to "scene.mat|BLENDING=$layered|CUTOUT=;",
             "toon_opaque" to "toon.mat|BLENDING=$opaque",
             "toon_blend" to "toon.mat|BLENDING=$layered",
+            "effect_blend" to "effect.mat|BLENDING=$alphaBlend",
+            "effect_add" to "effect.mat|BLENDING=$additive",
             "outline" to "outline.mat",
             "sky" to "sky.mat",
             "highlights" to "highlights.mat",

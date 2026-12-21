@@ -90,7 +90,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         lastFrameNanos = frameTimeNanos
         updateLoading()
         if (stateBlend.advance(delta)) updateLook()
-        sceneModel?.animate(delta)
+        sceneModel?.animate(delta, sceneLayer.particleCamera)
         updateAnimation(delta)
         val target = swapChain ?: return
         if (renderer.beginFrame(target, frameTimeNanos)) {
@@ -140,11 +140,12 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
             provider.manifest = manifest
             provider.environments = environments
         }
+        val emitters = pack.effects.mapIndexed { index, emitter -> ParticleEmitter(emitter, index) }
         val lut = manifest.postProcess?.lut?.let { imageTexture(engine, pack.images.getValue(it)) }
         val asset = checkNotNull(assetLoader.createAsset(pack.model)) { "${manifest.name} is not a valid model" }
         val loader = ResourceLoader(engine, false)
         check(loader.asyncBeginLoad(asset)) { "${manifest.name} could not be loaded" }
-        return LoadingModel(PackModel(manifest, asset, provider.takeCreated(), environments, lut), loader)
+        return LoadingModel(PackModel(manifest, asset, provider.takeCreated(), environments, lut, emitters), loader)
     }
 
     private fun install(model: PackModel) {

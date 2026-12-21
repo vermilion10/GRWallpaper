@@ -59,10 +59,11 @@ internal class GrMaterialProvider(
         when {
             name == "sky" -> configureSky(instance, key)
             name == "outline" -> configureOutline(instance, parsed)
+            name.startsWith("effect") -> configureEffect(instance, parsed, key)
             name.startsWith("toon") -> configureToon(instance, parsed)
             else -> configureScene(instance, parsed)
         }
-        if (name != "sky" && name != "outline" && key.doubleSided) {
+        if (name in TWO_SIDED && key.doubleSided) {
             instance.setDoubleSided(true)
             instance.setCullingMode(Material.CullingMode.NONE)
         }
@@ -94,6 +95,7 @@ internal class GrMaterialProvider(
     private fun materialName(key: MaterialKey, extras: MaterialExtras): String = when {
         extras.shader == "XSkybox/XAtmosphere" -> "sky"
         extras.shader == "XCharacter/Outline" -> "outline"
+        extras.shader == "XEffect/Effect" -> if (extras.float("_DstBlend") == 1f) "effect_add" else "effect_blend"
         "XCharacter" in extras.shader -> if (key.alphaMode == ALPHA_BLEND) "toon_blend" else "toon_opaque"
         key.alphaMode == ALPHA_BLEND -> "scene_blend"
         key.alphaMode == ALPHA_MASK -> "scene_masked"
@@ -148,6 +150,12 @@ internal class GrMaterialProvider(
         instance.setMatrix("skyRotation", FloatArray(9) { rotation[it] * scale })
         instance.setVector("skyTranslation", FloatArray(3) { local[12 + it] * scale })
         created += SkySurface(instance)
+    }
+
+    private fun configureEffect(instance: MaterialInstance, extras: MaterialExtras, key: MaterialKey) {
+        EFFECT_MATRICES.forEach { instance.setMatrix(it, IDENTITY) }
+        EFFECT_MAPS.forEach { instance.setParameter(it, white, sampler) }
+        created += EffectSurface(instance, extras, key)
     }
 
     private fun configureOutline(instance: MaterialInstance, extras: MaterialExtras) {
@@ -217,6 +225,15 @@ internal class GrMaterialProvider(
         const val OUTLINE_WIDTH = 0.0014f
         val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
         val IDENTITY_TRANSFORM = List(16) { if (it % 5 == 0) 1f else 0f }
+        val TWO_SIDED = setOf("scene_opaque", "scene_masked", "scene_blend", "toon_opaque", "toon_blend")
+        val EFFECT_MAPS = listOf("baseColorMap", "normalMap", "metallicRoughnessMap", "emissiveMap", "occlusionMap")
+        val EFFECT_MATRICES = listOf(
+            "baseColorUvMatrix",
+            "metallicRoughnessUvMatrix",
+            "normalUvMatrix",
+            "occlusionUvMatrix",
+            "emissiveUvMatrix",
+        )
         val UV_MATRICES = listOf(
             "baseColorUvMatrix",
             "metallicRoughnessUvMatrix",

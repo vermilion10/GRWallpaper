@@ -1,0 +1,107 @@
+material {
+    name : greffect,
+    shadingModel : unlit,
+    ${BLENDING}
+    culling : none,
+    depthWrite : false,
+    flipUV : false,
+    requires : [ uv0, color ],
+    variantFilter : [ fog, vsm, ssr, stereo, skinning ],
+    parameters : [
+    { type : mat3, name : baseColorUvMatrix },
+    { type : mat3, name : metallicRoughnessUvMatrix },
+    { type : mat3, name : normalUvMatrix },
+    { type : mat3, name : occlusionUvMatrix },
+    { type : mat3, name : emissiveUvMatrix },
+    { type : float4, name : baseColorFactor },
+    { type : float3, name : emissiveFactor },
+    { type : float, name : metallicFactor },
+    { type : float, name : roughnessFactor },
+    { type : float, name : normalScale },
+    { type : float, name : aoStrength },
+    { type : float4, name : features },
+    { type : float2, name : vertexColorUse },
+    { type : float4, name : mainColor },
+    { type : float4, name : secondColor },
+    { type : float4, name : tintColor },
+    { type : float4, name : dissolveColor },
+    { type : float2, name : dissolveRange },
+    { type : float3, name : brightness },
+    { type : float3, name : mainRemap },
+    { type : float4, name : alphaSelector },
+    { type : float3, name : flowTargets },
+    { type : float4, name : flowWeights },
+    { type : float4, name : mainTransform, precision : high },
+    { type : float4, name : secondTransform, precision : high },
+    { type : float4, name : maskTransform, precision : high },
+    { type : float4, name : dissolveTransform, precision : high },
+    { type : float4, name : flowTransform, precision : high },
+    { type : float4, name : flowOffset, precision : high },
+    { type : float4, name : mainRotation },
+    { type : float4, name : secondRotation },
+    { type : float4, name : maskRotation },
+    { type : float4, name : dissolveRotation },
+    { type : sampler2d, name : baseColorMap },
+    { type : sampler2d, name : normalMap },
+    { type : sampler2d, name : metallicRoughnessMap },
+    { type : sampler2d, name : emissiveMap },
+    { type : sampler2d, name : occlusionMap }
+    ]
+}
+
+fragment {
+    highp vec2 place(highp vec2 uv, highp vec4 transform, vec2 shift, vec4 rotation) {
+        highp vec2 p = uv * transform.xy + transform.zw + shift;
+        highp vec2 turned = vec2(p.x * rotation.x + p.y * rotation.y, p.x * rotation.z + p.y * rotation.w);
+        return vec2(turned.x, 1.0 - turned.y);
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 uv = vec2(getUV0().x, 1.0 - getUV0().y);
+
+        vec2 flow = vec2(0.0);
+        if (materialParams.features.x > 0.0) {
+            highp vec4 lookup = (uv.xyxy * materialParams.flowTransform.xyxy + materialParams.flowTransform.zwzw) + materialParams.flowOffset;
+            flow = texture(materialParams_normalMap, vec2(lookup.x, 1.0 - lookup.y)).xy
+                + texture(materialParams_normalMap, vec2(lookup.z, 1.0 - lookup.w)).xy - 1.0;
+            flow *= materialParams.features.x;
+        }
+
+        vec4 color = texture(materialParams_baseColorMap,
+            place(uv, materialParams.mainTransform, flow * materialParams.flowTargets.x * materialParams.flowWeights.x, materialParams.mainRotation));
+        if (materialParams.mainRemap.z > 0.0) {
+            vec3 remapped = min(pow(color.rgb * materialParams.mainRemap.y, vec3(materialParams.mainRemap.x)), vec3(1.0));
+            color.rgb = mix(color.rgb, remapped, materialParams.mainRemap.z);
+        }
+        color.a = saturate(dot(color, materialParams.alphaSelector));
+        color *= materialParams.mainColor;
+
+        if (materialParams.features.y > 0.0) {
+            vec4 second = texture(materialParams_emissiveMap,
+                place(uv, materialParams.secondTransform, flow * materialParams.flowWeights.y, materialParams.secondRotation));
+            color = mix(color, second * materialParams.secondColor, second.a * materialParams.secondColor.a);
+        }
+        color *= materialParams.tintColor;
+
+        float mask = 1.0;
+        if (materialParams.features.z > 0.0) {
+            mask = texture(materialParams_metallicRoughnessMap,
+                place(uv, materialParams.maskTransform, flow * materialParams.flowTargets.y * materialParams.flowWeights.z, materialParams.maskRotation)).r;
+        }
+
+        vec4 vertexColor = getColor();
+        color.rgb *= materialParams.brightness * mix(vec3(1.0), vertexColor.rgb, materialParams.vertexColorUse.x);
+        float alpha = color.a * mask * mix(1.0, vertexColor.a, materialParams.vertexColorUse.y);
+
+        if (materialParams.features.w > 0.0) {
+            float noise = texture(materialParams_occlusionMap,
+                place(uv, materialParams.dissolveTransform, flow * materialParams.flowTargets.z * materialParams.flowWeights.w, materialParams.dissolveRotation)).r;
+            float gone = smoothstep(materialParams.dissolveRange.x, materialParams.dissolveRange.y, noise);
+            color.rgb = mix(color.rgb, materialParams.dissolveColor.rgb * materialParams.brightness, materialParams.dissolveColor.a * gone);
+            alpha *= 1.0 - gone;
+        }
+
+        material.baseColor = vec4(max(color.rgb, vec3(0.0)), saturate(alpha * 1.871) * materialParams.baseColorFactor.a);
+    }
+}

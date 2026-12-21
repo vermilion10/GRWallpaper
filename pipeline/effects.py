@@ -1,0 +1,242 @@
+import math
+
+import numpy as np
+from UnityPy.helpers.MeshHelper import MeshHandler
+
+SAMPLES = 12
+MESH_MODE = 4
+MAX_MESH_TRIANGLES = 160
+QUAD_CORNERS = ((-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5))
+QUAD_TRIANGLES = ((0, 1, 2), (0, 2, 3))
+
+
+def srgb_to_linear(value):
+    return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+
+def evaluate_curve(curve, time):
+    keys = curve["m_Curve"]
+    if not keys:
+        return 0.0
+    if time <= keys[0]["time"]:
+        return keys[0]["value"]
+    for left, right in zip(keys, keys[1:]):
+        if time > right["time"]:
+            continue
+        span = right["time"] - left["time"]
+        if span <= 0:
+            return right["value"]
+        if not math.isfinite(left["outSlope"]) or not math.isfinite(right["inSlope"]):
+            return left["value"]
+        t = (time - left["time"]) / span
+        t2, t3 = t * t, t * t * t
+        return (
+            (2 * t3 - 3 * t2 + 1) * left["value"]
+            + (t3 - 2 * t2 + t) * left["outSlope"] * span
+            + (3 * t2 - 2 * t3) * right["value"]
+            + (t3 - t2) * right["inSlope"] * span
+        )
+    return keys[-1]["value"]
+
+
+def sample_curve(curve, scale):
+    return [round(evaluate_curve(curve, i / (SAMPLES - 1)) * scale, 5) for i in range(SAMPLES)]
+
+
+def value_range(source):
+    mode = source["minMaxState"]
+    if mode == 0:
+        return [[round(source["scalar"], 5)]] * 2
+    if mode == 3:
+        return [[round(source["minScalar"], 5)], [round(source["scalar"], 5)]]
+    high = sample_curve(source["maxCurve"], source["scalar"])
+    low = sample_curve(source["minCurve"], source["scalar"]) if mode == 2 else high
+    return [low, high]
+
+
+def linear_rgba(color):
+    return [round(srgb_to_linear(max(color[k], 0.0)), 5) for k in "rgb"] + [round(color["a"], 5)]
+
+
+def gradient_value(keys, time):
+    if time <= keys[0][0]:
+        return keys[0][1]
+    for (left_time, left), (right_time, right) in zip(keys, keys[1:]):
+        if time <= right_time:
+            amount = (time - left_time) / max(right_time - left_time, 1e-6)
+            return [a + (b - a) * amount for a, b in zip(left, right)]
+    return keys[-1][1]
+
+
+def sample_gradient(gradient):
+    colors = [
+        (gradient[f"ctime{i}"] / 65535, linear_rgba(gradient[f"key{i}"])[:3])
+        for i in range(gradient["m_NumColorKeys"])
+    ]
+    alphas = [
+        (gradient[f"atime{i}"] / 65535, [gradient[f"key{i}"]["a"]])
+        for i in range(gradient["m_NumAlphaKeys"])
+    ]
+    result = []
+    for i in range(SAMPLES):
+        time = i / (SAMPLES - 1)
+        result.append([round(v, 5) for v in (*gradient_value(colors, time), *gradient_value(alphas, time))])
+    return result
+
+
+def color_range(source):
+    mode = source["minMaxState"]
+    if mode == 0:
+        return [[linear_rgba(source["maxColor"])]] * 2
+    if mode == 2:
+        return [[linear_rgba(source["minColor"])], [linear_rgba(source["maxColor"])]]
+    high = sample_gradient(source["maxGradient"])
+    return [sample_gradient(source["minGradient"]) if mode == 3 else high, high]
+
+
+def vector(source):
+    return [round(source[k], 5) for k in "xyz"]
+
+
+def read_mesh(pointer):
+    handler = MeshHandler(pointer.deref().read())
+    handler.process()
+    positions = np.asarray(handler.m_Vertices, dtype=np.float64)[:, :3]
+    uv = np.asarray(handler.m_UV0, dtype=np.float64)[:, :2] if handler.m_UV0 else np.zeros((len(positions), 2))
+    colors = np.ones((len(positions), 4))
+    if handler.m_Colors and len(handler.m_Colors) == len(positions):
+        colors = np.asarray(handler.m_Colors, dtype=np.float64)[:, :4]
+        if colors.max() > 1.0:
+            colors = colors / 255.0
+    triangles = np.concatenate([np.asarray(t, dtype=np.int64).reshape(-1, 3) for t in handler.get_triangles() if len(t)])
+    return positions, uv, colors, triangles
+
+
+def quad_mesh():
+    corners = np.array(QUAD_CORNERS)
+    positions = np.concatenate([corners, np.zeros((4, 1))], axis=1)
+    return positions, corners + 0.5, np.ones((4, 4)), np.array(QUAD_TRIANGLES)
+
+
+def is_static(system, render):
+    initial = system["InitialModule"]
+    moving = initial["startSpeed"]["scalar"] != 0 or initial["gravityModifier"]["scalar"] != 0
+    animated = any(
+        system[name]["enabled"]
+        for name in ("SizeModule", "RotationModule", "VelocityModule", "UVModule", "CustomDataModule", "NoiseModule")
+    )
+    local = render["m_RenderMode"] == MESH_MODE or render["m_RenderAlignment"] == 2
+    return initial["maxNumParticles"] == 1 and local and not moving and not animated
+
+
+def middle(source):
+    low, high = source
+    return (np.mean(np.array(low), axis=0) + np.mean(np.array(high), axis=0)) / 2
+
+
+def static_geometry(system, render, mesh_pointer):
+    initial = system["InitialModule"]
+    if render["m_RenderMode"] == MESH_MODE and mesh_pointer:
+        positions, uv, colors, triangles = read_mesh(mesh_pointer)
+    else:
+        positions, uv, colors, triangles = quad_mesh()
+    size_x = float(middle(value_range(initial["startSize"])))
+    scale = [size_x] * 3
+    if initial["size3D"]:
+        scale = [size_x, float(middle(value_range(initial["startSizeY"]))), float(middle(value_range(initial["startSizeZ"])))]
+    color = middle(color_range(initial["startColor"]))
+    if system["ColorModule"]["enabled"]:
+        color = color * middle(color_range(system["ColorModule"]["gradient"]))
+    return positions * np.array(scale), uv, colors * color, triangles
+
+
+def emitter(system, render, mesh_pointer):
+    initial = system["InitialModule"]
+    emission = system["EmissionModule"]
+    shape = system["ShapeModule"]
+    result = {
+        "duration": system["lengthInSec"],
+        "speed": system["simulationSpeed"],
+        "worldSpace": system["moveWithTransform"] == 1,
+        "scaling": system["scalingMode"],
+        "maxParticles": initial["maxNumParticles"],
+        "life": value_range(initial["startLifetime"]),
+        "startSpeed": value_range(initial["startSpeed"]),
+        "size": value_range(initial["startSize"]),
+        "color": color_range(initial["startColor"]),
+        "gravity": value_range(initial["gravityModifier"]),
+        "rate": value_range(emission["rateOverTime"]),
+        "bursts": [
+            {"time": b["time"], "count": round(b["countCurve"]["scalar"], 3)} for b in emission["m_Bursts"]
+        ],
+        "render": {
+            "mode": render["m_RenderMode"],
+            "alignment": render["m_RenderAlignment"],
+            "lengthScale": render["m_LengthScale"],
+            "velocityScale": render["m_VelocityScale"],
+        },
+    }
+    if initial["size3D"]:
+        result["sizeY"] = value_range(initial["startSizeY"])
+    if initial["rotation3D"]:
+        result["rotation"] = [value_range(initial[k]) for k in ("startRotationX", "startRotationY", "startRotation")]
+    else:
+        zero = [[0.0], [0.0]]
+        result["rotation"] = [zero, zero, value_range(initial["startRotation"])]
+    if shape["enabled"]:
+        result["shape"] = {
+            "type": shape["type"],
+            "angle": shape["angle"],
+            "length": shape["length"],
+            "radius": shape["radius"]["value"],
+            "thickness": shape["radiusThickness"],
+            "position": vector(shape["m_Position"]),
+            "rotation": vector(shape["m_Rotation"]),
+            "scale": vector(shape["m_Scale"]),
+        }
+    if system["SizeModule"]["enabled"]:
+        module = system["SizeModule"]
+        result["sizeOverLife"] = value_range(module["curve"])
+        if module["separateAxes"]:
+            result["sizeYOverLife"] = value_range(module["y"])
+    if system["ColorModule"]["enabled"]:
+        result["colorOverLife"] = color_range(system["ColorModule"]["gradient"])
+    if system["RotationModule"]["enabled"]:
+        module = system["RotationModule"]
+        zero = [[0.0], [0.0]]
+        separate = module["separateAxes"]
+        result["spin"] = [
+            value_range(module["x"]) if separate else zero,
+            value_range(module["y"]) if separate else zero,
+            value_range(module["curve"]),
+        ]
+    if system["VelocityModule"]["enabled"]:
+        module = system["VelocityModule"]
+        result["velocity"] = [value_range(module[k]) for k in "xyz"]
+        result["velocityInWorld"] = bool(module["inWorldSpace"])
+    if system["ClampVelocityModule"]["enabled"]:
+        module = system["ClampVelocityModule"]
+        if not module["separateAxis"]:
+            result["speedLimit"] = value_range(module["magnitude"])
+            result["dampen"] = module["dampen"]
+    if system["UVModule"]["enabled"] and system["UVModule"]["mode"] == 0:
+        module = system["UVModule"]
+        result["sheet"] = {
+            "columns": module["tilesX"],
+            "rows": module["tilesY"],
+            "cycles": module["cycles"],
+            "frame": value_range(module["frameOverTime"]),
+            "start": value_range(module["startFrame"]),
+        }
+    if render["m_RenderMode"] == MESH_MODE:
+        if not mesh_pointer:
+            return None
+        positions, uv, _, triangles = read_mesh(mesh_pointer)
+        if len(triangles) > MAX_MESH_TRIANGLES:
+            return None
+        corners = triangles.reshape(-1)
+        result["mesh"] = {
+            "positions": [round(float(v), 4) for v in positions[corners].reshape(-1)],
+            "uv": [round(float(v), 4) for v in uv[corners].reshape(-1)],
+        }
+    return result

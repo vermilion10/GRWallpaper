@@ -11,6 +11,8 @@ internal class RenderLayer(private val engine: Engine) {
     val scene = engine.createScene()
     val view = engine.createView()
 
+    val particleCamera = ParticleCamera()
+
     private val cameraEntity = EntityManager.get().create()
     private val camera = engine.createCamera(cameraEntity)
     private var lens = PackCamera()
@@ -55,6 +57,7 @@ internal class RenderLayer(private val engine: Engine) {
 
     private fun updateView() {
         val direction = lens.sway(horizontalSway, verticalSway)
+        particleCamera.update(lens.position.toFloatArray(), direction, lens.up.toFloatArray())
         val eye = DoubleArray(3) { lens.position[it].toDouble() }
         val target = DoubleArray(3) { eye[it] + direction[it] }
         camera.lookAt(eye, target, DoubleArray(3) { lens.up[it].toDouble() })
@@ -62,6 +65,7 @@ internal class RenderLayer(private val engine: Engine) {
 
     private fun updateProjection() {
         if (width == 0 || height == 0) return
+        particleCamera.project(lens.fov, width.toFloat() / height)
         camera.setProjection(
             lens.fov.toDouble(),
             width.toDouble() / height,

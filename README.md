@@ -7,6 +7,7 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 ## Features
 
 - Real-time 3D scenes with their baked lighting, rendered natively with [Filament](https://github.com/google/filament)
+- Atmosphere from the original scene data: sky, distance and height fog, reflections, color grading, bloom, drifting mist, light shafts, waterfalls, leaves and birds
 - A 3D assistant character with idle animations, touch reactions and voice lines
 - Scene states switched by tilting the phone, day/night variants and optional scene music
 - Home-screen parallax and gyroscope camera sway
@@ -15,7 +16,7 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 
 ## Status
 
-Early development. The asset pipeline builds scene and character packs, the app previews them in 3D, and the live wallpaper runs on the home screen with gyroscope sway and page parallax. In-app pack import, further customization, tap reactions on the wallpaper, voice playback, scene music, and sky, mist and water effects are not available yet.
+Early development. The asset pipeline builds scene and character packs, the app previews them in 3D, and the live wallpaper runs on the home screen with atmosphere effects, tilt-switched scene states, gyroscope sway and page parallax. In-app pack import, further customization, tap reactions on the wallpaper, voice playback, scene music, water surfaces, and hair and cloth movement are not available yet.
 
 ## How it works
 
@@ -43,7 +44,7 @@ List the scenes available in your extracted game tables:
 python pipeline/recon.py path/to/extracted/tables
 ```
 
-Export a scene prefab from a folder of decrypted bundles to glTF. The output keeps the scene hierarchy, PBR materials, both texture UV sets, per-object lightmap scale/offset for every lightmap set, and camera, gyroscope and UV-scroll settings as glTF extras:
+Export a scene prefab from a folder of decrypted bundles to glTF. The output keeps the scene hierarchy, PBR materials, both texture UV sets, per-object lightmap scale/offset for every lightmap set, camera, gyroscope and UV-scroll settings, scene states, and particle effects as glTF extras:
 
 ```bash
 uv run pipeline/export_scene.py path/to/decrypted uimain3dalpha01.prefab --output out/scene
@@ -97,6 +98,8 @@ Install the APK, then copy packs to the app's storage folder and open the app:
 adb install app/build/outputs/apk/debug/app-debug.apk
 adb push scene.grpack character.grpack /sdcard/Android/data/dev.grwallpaper/files/packs/
 ```
+
+The left button in the preview chooses the scene state: a fixed one, or **Tilt to switch**, which changes state when you tilt the phone sideways and returns to the first state after a minute.
 
 Tap **Set wallpaper** in the app to apply it. The wallpaper renders at 30 fps and stops while it is hidden or the screen is off.
 

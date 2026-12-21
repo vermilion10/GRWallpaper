@@ -13,7 +13,11 @@ internal class PackModel(
     val surfaces: List<SurfaceMaterial>,
     val environments: List<Texture>,
     val lut: Texture?,
+    private val emitters: List<ParticleEmitter>,
 ) {
+    private val effects = surfaces.filterIsInstance<EffectSurface>().associateBy { it.materialName }
+    private var batches: List<ParticleBatch> = emptyList()
+
     val animations: List<String> by lazy {
         val animator = asset.instance.animator
         List(animator.animationCount) { animator.getAnimationName(it) }
@@ -25,15 +29,28 @@ internal class PackModel(
             asset.renderableEntities.forEach { renderables.setCulling(renderables.getInstance(it), false) }
         }
         scene.addEntities(asset.renderableEntities)
+        val materials = asset.instance.materialInstances.associateBy { it.name }
+        batches = emitters.groupBy { it.materialName }.mapNotNull { (name, group) ->
+            materials[name]?.let { ParticleBatch(engine, group, it) }
+        }
+        scene.addEntities(batches.map { it.entity }.toIntArray())
     }
 
-    fun removeFrom(scene: Scene) = scene.removeEntities(asset.renderableEntities)
+    fun removeFrom(scene: Scene) {
+        scene.removeEntities(asset.renderableEntities)
+        scene.removeEntities(batches.map { it.entity }.toIntArray())
+        batches.forEach { it.destroy() }
+        batches = emptyList()
+    }
 
     fun apply(look: SceneLook) = surfaces.forEach { it.apply(look) }
 
     fun project(camera: StageCamera) = surfaces.forEach { it.project(camera) }
 
-    fun animate(seconds: Float) = surfaces.forEach { it.animate(seconds) }
+    fun animate(seconds: Float, camera: ParticleCamera) {
+        surfaces.forEach { it.animate(seconds) }
+        batches.forEach { if (effects[it.materialName]?.visible != false) it.update(seconds, camera) }
+    }
 
     fun destroyTextures(engine: Engine) = (environments + listOfNotNull(lut)).forEach(engine::destroyTexture)
 }

@@ -31,6 +31,8 @@ internal class MaterialExtras private constructor(source: JsonObject) {
     private val floats = JsonObject(source.child("floats") + params)
     private val colors = JsonObject(source.child("colors") + params)
     private val states = source.child("states")
+    private val transforms = source.child("transforms")
+    private val scrolls = source.child("scroll")
 
     val shader = source.primitive("shader")?.contentOrNull.orEmpty()
     val keywords = source.list("keywords").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
@@ -60,15 +62,27 @@ internal class MaterialExtras private constructor(source: JsonObject) {
         return if (color.size < 3) default else color.linear()
     }
 
-    fun alpha(name: String, blend: Float): Float {
+    fun alpha(name: String, blend: Float, default: Float = 1f): Float {
         val values = states.list(name)
-        return lerp(values[0].floats()[3], values[1].floats()[3], blend)
+        if (values.size == 2) return lerp(values[0].floats()[3], values[1].floats()[3], blend)
+        return colors.list(name).floats().getOrElse(3) { default }
     }
 
-    fun vector(name: String, default: FloatArray): FloatArray {
+    fun vector(name: String, default: FloatArray, blend: Float = 0f): FloatArray {
+        val values = states.list(name)
+        if (values.size == 2) {
+            val from = values[0].floats()
+            val to = values[1].floats()
+            return FloatArray(from.size) { lerp(from[it], to[it], blend) }
+        }
         val value = colors.list(name).floats()
-        return if (value.size < 3) default else value.toFloatArray()
+        return if (value.size < default.size) default else value.toFloatArray()
     }
+
+    fun transform(texture: String): FloatArray =
+        transforms.list(texture).floats().takeIf { it.size == 4 }?.toFloatArray() ?: identityTransform.toFloatArray()
+
+    fun scroll(texture: String): List<Float>? = scrolls.list(texture).floats().takeIf { it.size == 2 }
 
     companion object {
         fun parse(text: String?) = MaterialExtras(parseObject(text))

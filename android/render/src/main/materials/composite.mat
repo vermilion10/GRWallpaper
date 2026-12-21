@@ -30,6 +30,16 @@ fragment {
             + textureLod(materialParams_bloomMap, uv + offset, level).rgb);
     }
 
+    vec3 wideBloom(vec2 uv, float level) {
+        vec2 offset = materialParams.bloomTexelSize * exp2(level);
+        vec3 center = textureLod(materialParams_bloomMap, uv, level).rgb * 0.25;
+        vec3 sides = textureLod(materialParams_bloomMap, uv + vec2(offset.x, 0.0), level).rgb
+            + textureLod(materialParams_bloomMap, uv - vec2(offset.x, 0.0), level).rgb
+            + textureLod(materialParams_bloomMap, uv + vec2(0.0, offset.y), level).rgb
+            + textureLod(materialParams_bloomMap, uv - vec2(0.0, offset.y), level).rgb;
+        return center + sides * 0.0625 + softBloom(uv, level) * 0.5;
+    }
+
     vec3 grade(vec3 color) {
         float slice = color.b * 31.0;
         float lower = floor(slice);
@@ -45,8 +55,8 @@ fragment {
         vec3 color = max(texture(materialParams_colorMap, uv).rgb, vec3(0.0));
         color = max(1.055 * pow(color, vec3(0.416666657)) - 0.055, vec3(0.0));
         vec4 weights = materialParams.bloomWeights;
-        vec3 bloom = softBloom(uv, 0.0) * weights.x + softBloom(uv, 1.0) * weights.y
-            + softBloom(uv, 2.0) * weights.z + softBloom(uv, 3.0) * weights.w;
+        vec3 bloom = softBloom(uv, 0.0) * weights.x + softBloom(uv, 1.3) * weights.y
+            + softBloom(uv, 2.8) * weights.z + wideBloom(uv, 4.0) * weights.w;
         color = color * materialParams.factors.x + bloom * materialParams.factors.y;
         color = 1.0 - exp2(-materialParams.curve.x * color);
         color = min(pow(color, vec3(materialParams.curve.y + 0.01)), vec3(1.0));

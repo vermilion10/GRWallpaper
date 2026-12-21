@@ -22,6 +22,7 @@ MASK_TEXTURES = ("_MaskMap", "_MaskTex")
 RAMP_TEXTURES = ("_SkinRamp", "_MatCapTex")
 MAX_LIGHTMAP_SETS = 2
 MAX_STATES = 2
+HIDDEN_HEIGHT = -5000.0
 STATE_PROPERTIES = {
     "_Color",
     "_EmissionColor",
@@ -32,10 +33,49 @@ STATE_PROPERTIES = {
     "_Wind_WindFrequency",
     "_Wind_BlendScalar",
 }
+EFFECT_STATE_PROPERTIES = {
+    "_MainTexColor",
+    "_TintColor",
+    "_SecondColor",
+    "_DissolutionColor",
+    "_EffectBrightness",
+    "_FlowSpeed",
+    "_FlowIntensity",
+}
 STAGE_CAMERA = "CamNearMain"
 STATE_TRANSITION = {"transitionSeconds": 6.0, "blendDelaySeconds": 1.0, "blendSeconds": 1.5}
 PLACEMENT_SCREENS = {"landscape": "UiPhotograph", "portrait": "UiPhotographPortrait"}
-UNSUPPORTED_SHADERS = ("XEffect/Effect", "XSkybox/XSun", "XSkybox/XMoon")
+UNSUPPORTED_SHADERS = ("XSkybox/XSun", "XSkybox/XMoon")
+EFFECT_SHADER = "XEffect/Effect"
+EFFECT_SLOTS = {"_FlowTex": "normalTexture", "_MaskTex": "metallicRoughnessTexture", "_SecondTex": "emissiveTexture", "_DissolutionTex": "occlusionTexture"}
+EFFECT_FLOATS = (
+    "IF_MainTexFlowMap",
+    "IF_MaskFlowMapKeyword",
+    "IF_DissolutionFlowMap",
+    "_FlowIntensity",
+    "_EffectBrightness",
+    "_EffectBrightnessR",
+    "_EffectBrightnessG",
+    "_EffectBrightnessB",
+    "_DissolutionThreshold",
+    "_DissolutionSoftness",
+    "_CustomAlpha",
+    "_DstBlend",
+)
+EFFECT_COLORS = (
+    "_MainTexColor",
+    "_TintColor",
+    "_SecondColor",
+    "_DissolutionColor",
+    "_FlowSpeed",
+    "_FlowIntensityToMultiMap",
+    "_MainTexRemap",
+    "_MainTexAlphaSelectorParams",
+    "_MainRotationParams",
+    "_SecondRotationParams",
+    "_MaskRotationParams",
+    "_DissolutionRotationParams",
+)
 SKY_SHADER = "XSkybox/XAtmosphere"
 WIND_KEYWORD = "_VEGETATION_WIND"
 SCENE_FLOATS = {
@@ -94,6 +134,7 @@ class PackBuilder:
         self.buffers = {}
         self.baked = bytearray()
         self.wind = []
+        self.emitters = []
         self.shadowmasks = {}
         self.world = {}
         self.parents = {child: i for i, node in enumerate(self.doc["nodes"]) for child in node.get("children", [])}
@@ -116,6 +157,9 @@ class PackBuilder:
         for material in self.doc.get("materials", []):
             textures = material.get("extras", {}).pop("textures", {})
             pbr = material.setdefault("pbrMetallicRoughness", {})
+            if material.get("extras", {}).get("shader") == EFFECT_SHADER:
+                self.assign_effect_textures(material, textures)
+                continue
             mask = next((textures[k] for k in MASK_TEXTURES if k in textures), None)
             if mask is not None:
                 pbr["metallicRoughnessTexture"] = {"index": mask}
@@ -127,6 +171,17 @@ class PackBuilder:
                 material["emissiveFactor"] = [1, 1, 1]
                 material["extras"]["ramp"] = ramp
 
+    def assign_effect_textures(self, material, textures):
+        pbr = material["pbrMetallicRoughness"]
+        pbr.get("baseColorTexture", {}).pop("extensions", None)
+        for name, slot in EFFECT_SLOTS.items():
+            if name in textures:
+                (pbr if slot == "metallicRoughnessTexture" else material)[slot] = {"index": textures[name]}
+        if "_SecondTex" in textures:
+            material["emissiveFactor"] = [1, 1, 1]
+        material["alphaMode"] = "BLEND"
+        material["doubleSided"] = True
+
     def separate_color_and_data(self):
         color_sources = set()
         data_slots = []
@@ -135,7 +190,7 @@ class PackBuilder:
             for owner, key in ((pbr, "baseColorTexture"), (material, "emissiveTexture")):
                 if key in owner:
                     color_sources.add(self.doc["textures"][owner[key]["index"]]["source"])
-            for owner, key in ((pbr, "metallicRoughnessTexture"), (material, "normalTexture")):
+            for owner, key in ((pbr, "metallicRoughnessTexture"), (material, "normalTexture"), (material, "occlusionTexture")):
                 if key in owner:
                     data_slots.append(owner[key])
         copies = {}
@@ -180,14 +235,18 @@ class PackBuilder:
         unsupported = 0
         for index, node in enumerate(self.doc["nodes"]):
             extras = node.get("extras", {})
-            if "mesh" not in node or extras.get("rendererEnabled") is False or not self.is_active(index):
+            if extras.get("rendererEnabled") is False or not self.is_active(index):
+                continue
+            if "emitter" in extras:
+                nodes.append(self.bake_emitter(index, extras, materials, meshes))
+            if "mesh" not in node:
                 continue
             mesh = self.doc["meshes"][node["mesh"]]
             if not self.is_supported(mesh):
                 unsupported += 1
                 continue
             entries = {e["set"]: e for e in extras.get("lightmaps", []) if e["set"] < len(sets)}
-            mesh = self.bake_mesh(index, mesh, sets, entries, extras.get("stateValues", {}), materials)
+            mesh = self.bake_mesh(index, mesh, sets, entries, extras, materials)
             nodes.append({"mesh": len(meshes), "matrix": self.world_matrix(index).T.flatten().tolist()})
             meshes.append(mesh)
         self.doc["nodes"] = nodes
@@ -198,6 +257,12 @@ class PackBuilder:
             extras = material.setdefault("extras", {})
             floats = extras.pop("floats", {})
             colors = extras.pop("colors", {})
+            transforms = extras.pop("textureTransforms", {})
+            if extras.get("shader") == EFFECT_SHADER:
+                extras["params"] = {k: floats[k] for k in EFFECT_FLOATS if k in floats}
+                extras["params"].update({k: colors[k] for k in EFFECT_COLORS if k in colors})
+                extras["transforms"] = transforms
+                continue
             extras["params"] = {k: floats.get(k, default) for k, default in SCENE_FLOATS.items()}
             extras["params"].update({k: colors[k] for k in SCENE_COLORS if k in colors})
             if extras.get("shader", "").startswith("XWater/"):
@@ -205,7 +270,7 @@ class PackBuilder:
         print(f"{len(nodes)} object(s) packed, {unsupported} with unsupported effects skipped", file=sys.stderr)
         return len(sets)
 
-    def bake_mesh(self, index, mesh, sets, entries, states, materials):
+    def bake_mesh(self, index, mesh, sets, entries, extras, materials):
         first = entries[min(entries)] if entries else None
         textures = tuple(sets[i]["lightmaps"][entries[i]["index"]] if i in entries else None for i in range(len(sets)))
         masks = tuple(sets[i]["shadowmasks"][entries[i]["index"]] if i in entries else None for i in range(len(sets)))
@@ -222,15 +287,46 @@ class PackBuilder:
                 uv = self.read_floats(attributes["TEXCOORD_1"], 2) * (scale_x, scale_y) + (offset_x, offset_y)
                 attributes["TEXCOORD_1"] = self.append_floats(uv)
                 lightmap = (textures, masks, relative)
-            used = {k: v for k, v in states.items() if k in STATE_PROPERTIES}
-            key = (primitive["material"], lightmap, json.dumps(used, sort_keys=True))
-            if key not in materials:
-                materials[key] = self.variant_material(primitive["material"], lightmap, used, len(materials))
-            primitive["material"] = materials[key]
+            is_effect = source["extras"].get("shader") == EFFECT_SHADER
+            primitive["material"] = self.material_for(primitive["material"], lightmap, extras, materials)
+            if is_effect:
+                continue
             attributes.pop("COLOR_0", None)
             if WIND_KEYWORD in source["extras"].get("keywords", []):
                 self.bake_wind(index, primitive, source["extras"]["floats"])
         return mesh
+
+    def material_for(self, source, lightmap, extras, materials):
+        is_effect = self.doc["materials"][source]["extras"].get("shader") == EFFECT_SHADER
+        allowed = EFFECT_STATE_PROPERTIES if is_effect else STATE_PROPERTIES
+        states = {k: v for k, v in extras.get("stateValues", {}).items() if k in allowed}
+        scroll = {}
+        if is_effect:
+            for entry in extras.get("scripts", {}).get("XUvController", {}).get("Scrollers", []):
+                scroll[entry["TextureName"]] = [entry["Speed"]["x"], entry["Speed"]["y"]]
+        key = (source, lightmap, json.dumps([states, scroll], sort_keys=True))
+        if key not in materials:
+            materials[key] = self.variant_material(source, lightmap, states, len(materials))
+            if scroll:
+                self.doc["materials"][materials[key]]["extras"]["scroll"] = scroll
+        return materials[key]
+
+    def bake_emitter(self, index, extras, materials, meshes):
+        emitter = dict(extras["emitter"])
+        material = self.material_for(emitter["material"], None, extras, materials)
+        mirror = np.diag([-1.0, 1.0, 1.0, 1.0])
+        emitter["material"] = self.doc["materials"][material]["name"]
+        emitter["matrix"] = [round(v, 6) for v in (mirror @ self.world_matrix(index) @ mirror).T.flatten().tolist()]
+        self.emitters.append(emitter)
+        corners = np.array([[0, HIDDEN_HEIGHT, 0], [0.01, HIDDEN_HEIGHT, 0], [0, HIDDEN_HEIGHT, 0.01]], dtype=np.float64)
+        attributes = {
+            "POSITION": self.append_floats(corners),
+            "TEXCOORD_0": self.append_floats(corners[:, [0, 2]] * 100),
+            "COLOR_0": self.append_floats(np.zeros((3, 4))),
+        }
+        self.doc["accessors"][attributes["POSITION"]].update(min=corners.min(0).tolist(), max=corners.max(0).tolist())
+        meshes.append({"primitives": [{"attributes": attributes, "material": material}]})
+        return {"mesh": len(meshes) - 1}
 
     def bake_wind(self, index, primitive, floats):
         world = self.world_matrix(index)
@@ -556,6 +652,9 @@ def build_scene(args):
             "postProcess": post,
             "bgm": None,
         }
+        if builder.emitters:
+            manifest["effects"] = "effects.json"
+            (staging / "effects.json").write_text(json.dumps(builder.emitters, separators=(",", ":")), encoding="utf-8")
         output = write_pack(staging, manifest, pathlib.Path(args.output) / f"scene-{args.scene_id}.grpack")
     return output, manifest
 

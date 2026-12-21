@@ -138,7 +138,7 @@ private class FrameBuffers(engine: Engine, width: Int, height: Int) {
 
     private companion object {
         const val BLOOM_HEIGHT = 256
-        const val BLOOM_LEVELS = 5
+        const val BLOOM_LEVELS = 6
         const val SAMPLES = 4
     }
 }

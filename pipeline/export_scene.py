@@ -12,6 +12,7 @@ import numpy as np
 import UnityPy
 from UnityPy.helpers.MeshHelper import MeshHandler
 
+import effects
 import scene_state
 
 ARRAY_BUFFER = 34962
@@ -82,7 +83,7 @@ class GltfBuilder:
             "materials": [],
             "textures": [],
             "images": [],
-            "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
+            "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}, {"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}],
             "accessors": [],
             "bufferViews": [],
             "buffers": [],
@@ -195,7 +196,8 @@ class SceneExporter:
             self.texture_cache[key] = None
             return None
         self.gltf.doc["images"].append({"uri": file_name, "name": texture.m_Name})
-        self.gltf.doc["textures"].append({"source": len(self.gltf.doc["images"]) - 1, "sampler": 0})
+        clamped = int(texture.m_TextureSettings.m_WrapU) == 1
+        self.gltf.doc["textures"].append({"source": len(self.gltf.doc["images"]) - 1, "sampler": 1 if clamped else 0})
         index = len(self.gltf.doc["textures"]) - 1
         self.texture_cache[key] = (index, file_name, str(texture.m_TextureFormat))
         return self.texture_cache[key]
@@ -276,6 +278,11 @@ class SceneExporter:
             "shader": shader,
             "keywords": keywords,
             "textures": extra_textures,
+            "textureTransforms": {
+                name: [entry.m_Scale.x, entry.m_Scale.y, entry.m_Offset.x, entry.m_Offset.y]
+                for name, entry in envs.items()
+                if entry.m_Texture
+            },
             "floats": {k: round(float(v), 6) for k, v in floats.items()},
             "colors": {k: [round(c.r, 6), round(c.g, 6), round(c.b, 6), round(c.a, 6)] for k, c in colors.items()},
         }
@@ -430,6 +437,53 @@ class SceneExporter:
                 return plain(info)
         return {}
 
+    def export_particles(self, name, components, node, extras):
+        system = next(c for c in components if c.type.name == "ParticleSystem").read_typetree(check_read=False)
+        renderer = next((c for c in components if c.type.name == "ParticleSystemRenderer"), None)
+        if renderer is None or system["InitialModule"]["maxNumParticles"] == 0:
+            self.skipped["particles"] += 1
+            return
+        render = renderer.read_typetree(check_read=False)
+        data = renderer.read()
+        material = self.export_material(data.m_Materials[0]) if data.m_Materials else None
+        if not render["m_Enabled"] or material is None:
+            self.skipped["particles"] += 1
+            return
+        states = self.state_by_renderer.get(key_of(renderer))
+        if states:
+            extras["stateValues"] = states
+        mesh_pointer = getattr(data, "m_Mesh", None)
+        try:
+            if effects.is_static(system, render):
+                node["mesh"] = self.add_effect_mesh(name, effects.static_geometry(system, render, mesh_pointer), material)
+                return
+            description = effects.emitter(system, render, mesh_pointer)
+        except Exception as error:
+            print(f"particles on {name}: {error}", file=sys.stderr)
+            description = None
+        if description is None:
+            self.skipped["particles"] += 1
+            return
+        extras["emitter"] = {"material": material, **description}
+
+    def add_effect_mesh(self, name, geometry, material):
+        positions, uv, colors, triangles = geometry
+        positions = positions.astype(np.float32) * np.array([-1, 1, 1], dtype=np.float32)
+        uv = np.stack([uv[:, 0], 1.0 - uv[:, 1]], axis=1).astype(np.float32)
+        attributes = {
+            "POSITION": self.gltf.add_accessor(positions, "VEC3", ARRAY_BUFFER, with_bounds=True),
+            "TEXCOORD_0": self.gltf.add_accessor(uv, "VEC2", ARRAY_BUFFER),
+            "COLOR_0": self.gltf.add_accessor(np.clip(colors, 0, 1).astype(np.float32), "VEC4", ARRAY_BUFFER),
+        }
+        indices = triangles[:, [0, 2, 1]].reshape(-1).astype(np.uint32)
+        primitive = {
+            "attributes": attributes,
+            "indices": self.gltf.add_accessor(indices, "SCALAR", ELEMENT_ARRAY_BUFFER),
+            "material": material,
+        }
+        self.gltf.doc["meshes"].append({"name": name, "primitives": [primitive]})
+        return len(self.gltf.doc["meshes"]) - 1
+
     def main_light(self, reader):
         game_object = reader.read()
         transform = None
@@ -583,8 +637,7 @@ class SceneExporter:
         mesh_filter = next((c for c in components if c.type.name == "MeshFilter"), None)
         renderer = next((c for c in components if c.type.name in ("MeshRenderer", "SkinnedMeshRenderer")), None)
         if any(c.type.name == "ParticleSystem" for c in components):
-            extras["particles"] = True
-            self.skipped["particles"] += 1
+            self.export_particles(game_object.m_Name, components, node, extras)
         elif renderer is not None:
             data = renderer.read()
             mesh_pointer = data.m_Mesh if renderer.type.name == "SkinnedMeshRenderer" else (

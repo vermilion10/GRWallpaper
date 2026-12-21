@@ -14,11 +14,11 @@ internal class SceneLook(private val first: PackStateSettings, private val secon
     val shadowStrength = value { it.shadowStrength }
     val lutRate = value { it.lutRate }
 
-    val distanceFogColor = color { it.fog.distance.color }
+    val distanceFogColor = rawColor { it.fog.distance.color }
     val distanceFogIntensity = value { it.fog.distance.intensity }
     val distanceFogStart = value { it.fog.distance.start }
     val distanceFogScale = inverse(value { it.fog.distance.end } - distanceFogStart)
-    val heightFogColor = color { it.fog.height.color }
+    val heightFogColor = rawColor { it.fog.height.color }
     val heightFogIntensity = value { it.fog.height.intensity }
     val heightFogStart = value { it.fog.height.start }
     val heightFogScale = inverse(heightFogStart - value { it.fog.height.end })
@@ -52,6 +52,9 @@ internal class SceneLook(private val first: PackStateSettings, private val secon
     )
 
     private fun value(select: (PackStateSettings) -> Float) = lerp(select(first), select(second), blend)
+
+    private fun rawColor(select: (PackStateSettings) -> List<Float>): FloatArray =
+        mix(select(first).toFloatArray(), select(second).toFloatArray())
 
     private fun color(
         firstScale: Float = 1f,
