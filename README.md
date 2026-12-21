@@ -55,6 +55,18 @@ Render a preview from the lobby camera with the baked lighting applied (`--set` 
 blender -b --factory-startup -P pipeline/blender/preview_scene.py -- out/scene/scene.gltf preview.png --set 0
 ```
 
+Export a character with its skeleton, skin weights, facial blendshapes and animation clips. `--clips` selects clips by a substring of their asset path and can be repeated:
+
+```bash
+uv run pipeline/export_character.py path/to/decrypted r1luxiyamd010021.prefab --clips r1luxiyamdcommondisplay --output out/character
+```
+
+Render the character posed at a frame of one of its clips:
+
+```bash
+blender -b --factory-startup -P pipeline/blender/preview_character.py -- out/character/character.gltf preview.png --clip UiStand1 --frame 40
+```
+
 The pack builder (`pipeline/build_pack.py`) is in progress.
 
 ## Building the app

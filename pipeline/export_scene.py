@@ -16,6 +16,7 @@ ARRAY_BUFFER = 34962
 ELEMENT_ARRAY_BUFFER = 34963
 FLOAT = 5126
 UNSIGNED_INT = 5125
+UNSIGNED_SHORT = 5123
 
 SCRIPT_EXTRAS = {
     "XUvController",
@@ -88,13 +89,15 @@ class GltfBuilder:
             self.blob.append(0)
         offset = len(self.blob)
         self.blob.extend(data)
-        view = {"buffer": 0, "byteOffset": offset, "byteLength": len(data), "target": target}
+        view = {"buffer": 0, "byteOffset": offset, "byteLength": len(data)}
+        if target is not None:
+            view["target"] = target
         self.doc["bufferViews"].append(view)
         return len(self.doc["bufferViews"]) - 1
 
     def add_accessor(self, array, kind, target, with_bounds=False):
         array = np.ascontiguousarray(array)
-        component = UNSIGNED_INT if array.dtype == np.uint32 else FLOAT
+        component = {np.dtype(np.uint32): UNSIGNED_INT, np.dtype(np.uint16): UNSIGNED_SHORT}.get(array.dtype, FLOAT)
         view = self.add_view(array.tobytes(), target)
         accessor = {"bufferView": view, "componentType": component, "count": int(array.shape[0]), "type": kind}
         if with_bounds:
@@ -309,9 +312,21 @@ class SceneExporter:
                 colors = colors / 255.0
             attributes["COLOR_0"] = self.gltf.add_accessor(colors.astype(np.float32), "VEC4", ARRAY_BUFFER)
 
+        if handler.m_BoneIndices and handler.m_BoneWeights and len(handler.m_BoneIndices) == count:
+            joints = np.zeros((count, 4), dtype=np.uint16)
+            weights = np.zeros((count, 4), dtype=np.float32)
+            source_joints = np.asarray(handler.m_BoneIndices, dtype=np.uint16).reshape(count, -1)[:, :4]
+            source_weights = np.asarray(handler.m_BoneWeights, dtype=np.float32).reshape(count, -1)[:, :4]
+            joints[:, : source_joints.shape[1]] = source_joints
+            weights[:, : source_weights.shape[1]] = source_weights
+            totals = weights.sum(axis=1, keepdims=True)
+            weights = np.where(totals > 1e-8, weights / np.maximum(totals, 1e-8), [1, 0, 0, 0]).astype(np.float32)
+            attributes["JOINTS_0"] = self.gltf.add_accessor(np.ascontiguousarray(joints), "VEC4", ARRAY_BUFFER)
+            attributes["WEIGHTS_0"] = self.gltf.add_accessor(weights, "VEC4", ARRAY_BUFFER)
+        targets, target_names = self.morph_targets(mesh, count)
+
         primitives = []
-        for submesh, triangles in zip(mesh.m_SubMeshes, handler.get_triangles()):
-            index = len(primitives)
+        for index, (submesh, triangles) in enumerate(zip(mesh.m_SubMeshes, handler.get_triangles())):
             if not triangles:
                 continue
             base_vertex = getattr(submesh, "baseVertex", 0) or 0
@@ -324,13 +339,44 @@ class SceneExporter:
             material = material_indices[min(index, len(material_indices) - 1)] if material_indices else None
             if material is not None:
                 primitive["material"] = material
+            if targets:
+                primitive["targets"] = targets
             primitives.append(primitive)
         if not primitives:
             return None
-        self.gltf.doc["meshes"].append({"name": mesh.m_Name, "primitives": primitives})
+        gltf_mesh = {"name": mesh.m_Name, "primitives": primitives}
+        if targets:
+            gltf_mesh["weights"] = [0.0] * len(targets)
+            gltf_mesh["extras"] = {"targetNames": target_names}
+        self.gltf.doc["meshes"].append(gltf_mesh)
         result = len(self.gltf.doc["meshes"]) - 1
         self.mesh_cache[key] = result
         return result
+
+    def morph_targets(self, mesh, count):
+        shapes = getattr(mesh, "m_Shapes", None)
+        if shapes is None or not shapes.channels:
+            return [], []
+        targets = []
+        names = []
+        for channel in shapes.channels:
+            if channel.frameCount <= 0:
+                continue
+            shape = shapes.shapes[channel.frameIndex + channel.frameCount - 1]
+            positions = np.zeros((count, 3), dtype=np.float32)
+            normals = np.zeros((count, 3), dtype=np.float32)
+            for vertex in shapes.vertices[shape.firstVertex:shape.firstVertex + shape.vertexCount]:
+                if vertex.index >= count:
+                    continue
+                positions[vertex.index] = (-vertex.vertex.x, vertex.vertex.y, vertex.vertex.z)
+                if shape.hasNormals:
+                    normals[vertex.index] = (-vertex.normal.x, vertex.normal.y, vertex.normal.z)
+            target = {"POSITION": self.gltf.add_accessor(positions, "VEC3", ARRAY_BUFFER, with_bounds=True)}
+            if shape.hasNormals:
+                target["NORMAL"] = self.gltf.add_accessor(normals, "VEC3", ARRAY_BUFFER)
+            targets.append(target)
+            names.append(channel.name)
+        return targets, names
 
     def load_lightmaps(self, root_components):
         for reader in root_components:
