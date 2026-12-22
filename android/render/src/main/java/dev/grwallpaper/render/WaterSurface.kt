@@ -24,7 +24,7 @@ internal class WaterSurface(
         instance.setVector4("fineTransform", extras.transform("_BumpMap2"))
         val ripples = extras.vector("_BumpIntensity", floatArrayOf(1f, 1f, 0f, 1f))
         instance.setParameter("rippleStrength", ripples[0], ripples[1], ripples[3])
-        instance.setVector4("depthArea", extras.waterDepthArea)
+        instance.setVector4("depthView", extras.waterDepthView)
         animate(0f)
     }
 
@@ -49,6 +49,14 @@ internal class WaterSurface(
         instance.setVector("shallowColor", extras.linearColor("_Color", ONE, blend))
         instance.setVector("deepColor", extras.linearColor("_DepthColor", ONE, blend))
         instance.setVector("grazingColor", extras.linearColor("_FresnelColor", ZERO, blend))
+        instance.setVector("foamColor", extras.linearColor("_FoamColor", ONE, blend))
+        instance.setParameter(
+            "foam",
+            extras.float("_FoamWidth", 0f, blend),
+            extras.float("_FoamTransition", 0f, blend),
+            extras.float("_FoamTranslucent", 0f, blend),
+            extras.float("_FoamRange", 0f, blend),
+        )
         val highlight = extras.linearColor("_SpecularColor", ONE, blend)
         val strength = extras.float("_SpecularIntensity", 0f, blend)
         instance.setVector("highlightColor", FloatArray(3) { highlight[it] * strength })

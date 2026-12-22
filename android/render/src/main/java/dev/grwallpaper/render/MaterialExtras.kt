@@ -12,7 +12,7 @@ import kotlinx.serialization.json.floatOrNull
 
 private val emptyObject = JsonObject(emptyMap())
 private val identityTransform = listOf(1f, 1f, 0f, 0f)
-private val noDepthArea = floatArrayOf(0f, 0f, 0f, 1f)
+private val noDepthView = floatArrayOf(0f, 0f, 0f, 1f)
 
 private fun parseObject(text: String?): JsonObject =
     if (text.isNullOrBlank()) emptyObject else Json.parseToJsonElement(text) as? JsonObject ?: emptyObject
@@ -48,7 +48,7 @@ internal class MaterialExtras private constructor(source: JsonObject) {
     val facing = source.primitive("facing")?.contentOrNull
     val isDetailedCharacter = keywords.any { it in DETAIL_KEYWORDS }
     val waterPlane = water.list("plane").floats().takeIf { it.size == 4 }?.toFloatArray()
-    val waterDepthArea = water.list("depthArea").floats().takeIf { it.size == 4 }?.toFloatArray() ?: noDepthArea
+    val waterDepthView = water.list("depthView").floats().takeIf { it.size == 4 }?.toFloatArray() ?: noDepthView
     val waterMirrors = water.primitive("mirror")?.booleanOrNull ?: false
     val changesWithState = states.isNotEmpty()
 

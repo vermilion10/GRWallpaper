@@ -30,7 +30,9 @@ material {
     { type : float4, name : depthCurve },
     { type : float, name : edgeRange },
     { type : float, name : roughness },
-    { type : float4, name : depthArea, precision : high },
+    { type : float3, name : foamColor },
+    { type : float4, name : foam },
+    { type : float4, name : depthView, precision : high },
     { type : float2, name : mirror },
     { type : mat4, name : mirrorFromWorld, precision : high },
     { type : float4, name : distanceFogColor },
@@ -87,8 +89,12 @@ fragment {
         float grazing2 = grazing * grazing;
         float fresnel = grazing2 * grazing2 * grazing * (1.0 - materialParams.fresnel.x) + materialParams.fresnel.x + materialParams.fresnel.y;
 
-        highp vec2 area = clamp((position.xz - materialParams.depthArea.xy) * materialParams.depthArea.z, 0.0, 1.0);
-        float depth = texture(materialParams_occlusionMap, area).r * materialParams.depthArea.w;
+        highp vec3 toSurface = getWorldPosition() - getWorldCameraPosition();
+        highp vec2 forward = materialParams.depthView.xy;
+        highp float ahead = max(dot(toSurface.xz, forward), 0.001);
+        highp float aside = dot(toSurface.xz, vec2(-forward.y, forward.x));
+        highp vec2 view = vec2(aside / ahead * materialParams.depthView.z + 0.5, -toSurface.y / ahead);
+        float depth = textureLod(materialParams_occlusionMap, clamp(view, 0.0, 1.0), 0.0).r * materialParams.depthView.w;
         float edge = saturate(depth / materialParams.edgeRange);
         float deep = pow(smoothstep(0.0, 1.0, saturate((depth - materialParams.depthCurve.x) * materialParams.depthCurve.y)), materialParams.depthCurve.z);
 
@@ -112,9 +118,13 @@ fragment {
         alpha2 *= alpha2;
         highp float d = (noh * alpha2 - noh) * noh + 1.00001;
         color += alpha2 * 0.31830990 / (d * d + 1e-7) * materialParams.highlightColor;
-        color = applyFog(color);
 
-        float body = saturate(deep * materialParams.depthCurve.w);
+        float reach = materialParams.foam.x * (1.0 + materialParams.foam.y * (1.0 - edge));
+        float foam = saturate((reach * reach - dot(n.xz, n.xz)) * materialParams.foam.z);
+        foam *= 1.0 - saturate(depth / (materialParams.edgeRange + materialParams.foam.w));
+        color = applyFog(mix(color, materialParams.foamColor, foam));
+
+        float body = saturate((deep + foam) * materialParams.depthCurve.w);
         float opacity = saturate(edge * (fresnel * (1.0 - body) + body));
         material.baseColor = vec4(color * opacity, opacity);
     }
