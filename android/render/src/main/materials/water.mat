@@ -1,0 +1,121 @@
+material {
+    name : grwater,
+    shadingModel : unlit,
+    ${BLENDING}
+    flipUV : false,
+    requires : [ uv0, tangents ],
+    variantFilter : [ fog, vsm, ssr, stereo ],
+    parameters : [
+    { type : mat3, name : baseColorUvMatrix },
+    { type : mat3, name : metallicRoughnessUvMatrix },
+    { type : mat3, name : normalUvMatrix },
+    { type : mat3, name : occlusionUvMatrix },
+    { type : float4, name : baseColorFactor },
+    { type : float3, name : emissiveFactor },
+    { type : float, name : metallicFactor },
+    { type : float, name : roughnessFactor },
+    { type : float, name : normalScale },
+    { type : float, name : aoStrength },
+    { type : float4, name : broadTransform, precision : high },
+    { type : float4, name : fineTransform, precision : high },
+    { type : float4, name : broadOffset, precision : high },
+    { type : float4, name : fineOffset, precision : high },
+    { type : float3, name : rippleStrength },
+    { type : float3, name : shallowColor },
+    { type : float3, name : deepColor },
+    { type : float3, name : grazingColor },
+    { type : float3, name : highlightColor },
+    { type : float3, name : lightDirection },
+    { type : float2, name : fresnel },
+    { type : float4, name : depthCurve },
+    { type : float, name : edgeRange },
+    { type : float, name : roughness },
+    { type : float4, name : depthArea, precision : high },
+    { type : float2, name : mirror },
+    { type : mat4, name : mirrorFromWorld, precision : high },
+    { type : float4, name : distanceFogColor },
+    { type : float2, name : distanceFogRange },
+    { type : float4, name : heightFogColor },
+    { type : float3, name : heightFogRange },
+    { type : sampler2d, name : normalMap },
+    { type : sampler2d, name : metallicRoughnessMap },
+    { type : sampler2d, name : occlusionMap },
+    { type : sampler2d, name : mirrorMap }
+    ]
+}
+
+fragment {
+    highp vec2 rippleUv(highp vec4 transform, highp vec2 offset) {
+        highp vec2 source = vec2(getUV0().x, 1.0 - getUV0().y) * transform.xy + transform.zw + offset;
+        return vec2(source.x, 1.0 - source.y);
+    }
+
+    vec2 broadSlope(highp vec2 offset) {
+        return texture(materialParams_normalMap, rippleUv(materialParams.broadTransform, offset)).xy * 2.0 - 1.0;
+    }
+
+    vec2 fineSlope(highp vec2 offset) {
+        return texture(materialParams_metallicRoughnessMap, rippleUv(materialParams.fineTransform, offset)).xy * 2.0 - 1.0;
+    }
+
+    vec3 sampleMirror(highp vec3 position, highp vec3 incoming, vec3 n) {
+        highp vec3 flipped = vec3(incoming.x, -incoming.y, incoming.z);
+        highp vec3 target = position + (flipped - 2.0 * dot(flipped, n) * n) * materialParams.mirror.y;
+        highp vec4 clip = materialParams.mirrorFromWorld * vec4(target, 1.0);
+        highp vec2 uv = clip.xy / max(clip.w, 0.001) * 0.5 + 0.5;
+        return max(textureLod(materialParams_mirrorMap, clamp(uv, 0.002, 0.998), 0.0).rgb, vec3(0.0));
+    }
+
+    vec3 applyFog(vec3 color) {
+        highp float distanceToCamera = dot(getWorldPosition() - getWorldCameraPosition(), -getWorldFromViewMatrix()[2].xyz);
+        highp float height = getUserWorldPosition().y;
+        float far = saturate((distanceToCamera - materialParams.distanceFogRange.x) * materialParams.distanceFogRange.y);
+        float low = saturate((materialParams.heightFogRange.x - height) * materialParams.heightFogRange.y * materialParams.heightFogColor.a);
+        low *= 1.0 - (1.0 - far) * materialParams.heightFogRange.z;
+        color = mix(color, materialParams.distanceFogColor.rgb, far * materialParams.distanceFogColor.a);
+        return mix(color, materialParams.heightFogColor.rgb, low);
+    }
+
+    void material(inout MaterialInputs material) {
+        material.normal = vec3(0.0, 0.0, 1.0);
+        prepareMaterial(material);
+        highp vec3 position = getUserWorldPosition();
+        highp vec3 incoming = normalize(getWorldPosition() - getWorldCameraPosition());
+        vec3 v = -incoming;
+
+        float grazing = 1.0 - max(v.y, 0.0);
+        float grazing2 = grazing * grazing;
+        float fresnel = grazing2 * grazing2 * grazing * (1.0 - materialParams.fresnel.x) + materialParams.fresnel.x + materialParams.fresnel.y;
+
+        highp vec2 area = clamp((position.xz - materialParams.depthArea.xy) * materialParams.depthArea.z, 0.0, 1.0);
+        float depth = texture(materialParams_occlusionMap, area).r * materialParams.depthArea.w;
+        float edge = saturate(depth / materialParams.edgeRange);
+        float deep = pow(smoothstep(0.0, 1.0, saturate((depth - materialParams.depthCurve.x) * materialParams.depthCurve.y)), materialParams.depthCurve.z);
+
+        vec2 broad = broadSlope(materialParams.broadOffset.xy) + broadSlope(materialParams.broadOffset.zw);
+        vec2 fine = fineSlope(materialParams.fineOffset.xy) + fineSlope(materialParams.fineOffset.zw);
+        vec2 slope = broad * materialParams.rippleStrength.x + fine * materialParams.rippleStrength.y * (0.8 - fresnel);
+        slope *= materialParams.rippleStrength.z * edge;
+        vec2 along = normalize(getWorldTangentFrame()[0].xz);
+        vec3 n = normalize(vec3(along.x * slope.x - along.y * slope.y, 1.0, along.y * slope.x + along.x * slope.y));
+
+        vec3 color = mix(materialParams.shallowColor, materialParams.deepColor, deep);
+        color = mix(color, materialParams.grazingColor, saturate(fresnel)) * 0.31830990;
+        if (materialParams.mirror.x > 0.0) {
+            vec3 reflected = sampleMirror(position, incoming, n);
+            float strength = min(dot(reflected, vec3(0.22, 0.707, 0.071)) * 10.0, 1.0) * materialParams.mirror.x;
+            color = mix(color, reflected, strength);
+        }
+
+        float noh = saturate(dot(n, normalize(materialParams.lightDirection + v)));
+        float alpha2 = materialParams.roughness * materialParams.roughness;
+        alpha2 *= alpha2;
+        highp float d = (noh * alpha2 - noh) * noh + 1.00001;
+        color += alpha2 * 0.31830990 / (d * d + 1e-7) * materialParams.highlightColor;
+        color = applyFog(color);
+
+        float body = saturate(deep * materialParams.depthCurve.w);
+        float opacity = saturate(edge * (fresnel * (1.0 - body) + body));
+        material.baseColor = vec4(color * opacity, opacity);
+    }
+}

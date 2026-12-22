@@ -87,6 +87,7 @@ val compileMaterials = tasks.register<CompileMaterials>("compileMaterials") {
             "effect_blend" to "effect.mat|BLENDING=$alphaBlend",
             "effect_add" to "effect.mat|BLENDING=$additive",
             "outline" to "outline.mat",
+            "water" to "water.mat|BLENDING=$layered",
             "sky" to "sky.mat",
             "highlights" to "highlights.mat",
             "composite" to "composite.mat",

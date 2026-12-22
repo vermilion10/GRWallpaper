@@ -16,6 +16,8 @@ import zipfile
 import numpy as np
 from PIL import Image
 
+from water import MIRROR_KEYWORD, RIPPLE_SLOTS, WATER_COLORS, WATER_FLOATS, describe_water, is_water, ripple_image
+
 FORMAT_VERSION = 2
 LANGUAGE_COLUMNS = {"ja": 0, "zh": 1, "ca": 2, "en": 3}
 MASK_TEXTURES = ("_MaskMap", "_MaskTex")
@@ -93,6 +95,7 @@ SCENE_FLOATS = {
     "_Wind_DistortScalar": 0.0,
 }
 SCENE_COLORS = ("_EmissionColor", "_SpecularColor", "_CubemapColor", "_BloomModColor", "_Wind_Dir")
+INDEX_TYPES = {5121: "<u1", 5123: "<u2", 5125: "<u4"}
 RGBM = {"encoding": "rgbm", "scale": 34.493242, "exponent": 2.2}
 GLTFPACK_FLAGS = ["-cc", "-km", "-ke"]
 SCENE_GEOMETRY_FLAGS = ["-vpf", "-vp", "16", "-vtf", "-vt", "16", "-vn", "10"]
@@ -160,6 +163,9 @@ class PackBuilder:
             if material.get("extras", {}).get("shader") == EFFECT_SHADER:
                 self.assign_effect_textures(material, textures)
                 continue
+            if is_water(material):
+                self.assign_water_textures(material, textures)
+                continue
             mask = next((textures[k] for k in MASK_TEXTURES if k in textures), None)
             if mask is not None:
                 pbr["metallicRoughnessTexture"] = {"index": mask}
@@ -181,6 +187,22 @@ class PackBuilder:
             material["emissiveFactor"] = [1, 1, 1]
         material["alphaMode"] = "BLEND"
         material["doubleSided"] = True
+
+    def assign_water_textures(self, material, textures):
+        pbr = material["pbrMetallicRoughness"]
+        for name, slot in RIPPLE_SLOTS.items():
+            if name not in textures:
+                continue
+            source = self.image_uri(textures[name])
+            target = f"{pathlib.Path(source).stem}_ripple.png"
+            ripple_image(self.export_dir / source, self.export_dir / "textures" / target)
+            (pbr if slot == "metallicRoughnessTexture" else material)[slot] = {"index": self.add_texture(target)}
+        material["alphaMode"] = "BLEND"
+
+    def add_texture(self, name):
+        self.doc["images"].append({"uri": f"textures/{name}", "name": pathlib.Path(name).stem})
+        self.doc["textures"].append({"source": len(self.doc["images"]) - 1, "sampler": 0})
+        return len(self.doc["textures"]) - 1
 
     def separate_color_and_data(self):
         color_sources = set()
@@ -224,6 +246,37 @@ class PackBuilder:
         shaders = [self.doc["materials"][p["material"]].get("extras", {}).get("shader") for p in mesh["primitives"] if "material" in p]
         return not any(shader in UNSUPPORTED_SHADERS for shader in shaders)
 
+    def bake_water(self, camera):
+        surfaces = {}
+        solids = []
+        for index, node in enumerate(self.doc["nodes"]):
+            if "mesh" not in node or node.get("extras", {}).get("rendererEnabled") is False or not self.is_active(index):
+                continue
+            for primitive in self.doc["meshes"][node["mesh"]]["primitives"]:
+                material = self.doc["materials"][primitive["material"]] if "material" in primitive else {}
+                if is_water(material):
+                    surfaces.setdefault(primitive["material"], []).append(self.world_triangles(index, primitive))
+                elif material.get("alphaMode", "OPAQUE") == "OPAQUE" and material.get("extras", {}).get("shader") not in (EFFECT_SHADER, SKY_SHADER):
+                    solids.append((index, primitive))
+        if not surfaces:
+            return
+        ground = [self.world_triangles(index, primitive) for index, primitive in solids]
+        for source, triangles in surfaces.items():
+            material = self.doc["materials"][source]
+            description, depth = describe_water(camera, np.concatenate(triangles), ground)
+            if description is None:
+                continue
+            name = f"water_depth_{source}.png"
+            depth.save(self.export_dir / "textures" / name)
+            material["occlusionTexture"] = {"index": self.add_texture(name)}
+            description["mirror"] = MIRROR_KEYWORD in material["extras"].get("keywords", [])
+            material["extras"]["water"] = description
+
+    def world_triangles(self, index, primitive):
+        positions = self.read_floats(primitive["attributes"]["POSITION"], 3)
+        world = self.world_matrix(index)
+        return (positions @ world[:3, :3].T + world[:3, 3])[self.read_indices(primitive["indices"])].reshape(-1, 3, 3)
+
     def flatten_scene(self):
         sets = self.doc["scenes"][0].pop("extras", {}).get("lightmapSets", [])
         if len(sets) > MAX_LIGHTMAP_SETS:
@@ -263,10 +316,13 @@ class PackBuilder:
                 extras["params"].update({k: colors[k] for k in EFFECT_COLORS if k in colors})
                 extras["transforms"] = transforms
                 continue
+            if is_water(material):
+                extras["params"] = {k: floats[k] for k in WATER_FLOATS if k in floats}
+                extras["params"].update({k: colors[k] for k in WATER_COLORS if k in colors})
+                extras["transforms"] = {k: transforms[k] for k in RIPPLE_SLOTS if k in transforms}
+                continue
             extras["params"] = {k: floats.get(k, default) for k, default in SCENE_FLOATS.items()}
             extras["params"].update({k: colors[k] for k in SCENE_COLORS if k in colors})
-            if extras.get("shader", "").startswith("XWater/"):
-                material["pbrMetallicRoughness"]["roughnessFactor"] = floats.get("_Roughness", 0.2)
         print(f"{len(nodes)} object(s) packed, {unsupported} with unsupported effects skipped", file=sys.stderr)
         return len(sets)
 
@@ -348,17 +404,27 @@ class PackBuilder:
         for material, (tallest, largest) in limits.items():
             self.doc["materials"][material]["extras"]["windLimits"] = [tallest, largest]
 
+    def read_buffer(self, index):
+        if index not in self.buffers:
+            self.buffers[index] = (self.export_dir / self.doc["buffers"][index]["uri"]).read_bytes()
+        return self.buffers[index]
+
     def read_floats(self, index, width):
         accessor = self.doc["accessors"][index]
         view = self.doc["bufferViews"][accessor["bufferView"]]
         if accessor["componentType"] != 5126 or view.get("byteStride", width * 4) != width * 4:
             raise SystemExit("Expected tightly packed floats")
-        buffer = view["buffer"]
-        if buffer not in self.buffers:
-            self.buffers[buffer] = (self.export_dir / self.doc["buffers"][buffer]["uri"]).read_bytes()
+        data = self.read_buffer(view["buffer"])
         offset = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
-        values = np.frombuffer(self.buffers[buffer], dtype="<f4", count=accessor["count"] * width, offset=offset)
+        values = np.frombuffer(data, dtype="<f4", count=accessor["count"] * width, offset=offset)
         return values.reshape(-1, width).astype(np.float64)
+
+    def read_indices(self, index):
+        accessor = self.doc["accessors"][index]
+        view = self.doc["bufferViews"][accessor["bufferView"]]
+        data = self.read_buffer(view["buffer"])
+        offset = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+        return np.frombuffer(data, dtype=INDEX_TYPES[accessor["componentType"]], count=accessor["count"], offset=offset)
 
     def append_floats(self, values):
         data = values.astype("<f4").tobytes()
@@ -408,9 +474,7 @@ class PackBuilder:
         second = images[1].resize(first.size) if len(images) > 1 else first
         name = f"shadowmask_{len(self.shadowmasks)}.png"
         Image.merge("RGB", (first, second, Image.new("L", first.size))).save(self.export_dir / "textures" / name)
-        self.doc["images"].append({"uri": f"textures/{name}", "name": pathlib.Path(name).stem})
-        self.doc["textures"].append({"source": len(self.doc["images"]) - 1, "sampler": 0})
-        self.shadowmasks[masks] = len(self.doc["textures"]) - 1
+        self.shadowmasks[masks] = self.add_texture(name)
         return self.shadowmasks[masks]
 
     def image_uri(self, texture):
@@ -616,6 +680,7 @@ def build_scene(args):
         post = scene.get("postProcess")
         camera = camera_settings(builder, args.camera)
         dome = builder.assign_sky(settings)
+        builder.bake_water(camera)
         set_count = builder.flatten_scene()
         model = builder.pack_model(SCENE_GEOMETRY_FLAGS, ["-tu", "normal,attrib"])
         thumb = builder.thumbnail(args.thumb)

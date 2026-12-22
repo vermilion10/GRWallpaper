@@ -28,10 +28,7 @@ internal class SceneSurface(
         instance.setVector("ambient", look.ambient, look.ambientBlend)
         instance.setVector("dynamicAmbient", look.dynamicAmbient)
         instance.setVector("shadowColor", look.shadowColor, look.shadowStrength)
-        instance.setVector("distanceFogColor", look.distanceFogColor, look.distanceFogIntensity)
-        instance.setParameter("distanceFogRange", look.distanceFogStart, look.distanceFogScale)
-        instance.setVector("heightFogColor", look.heightFogColor, look.heightFogIntensity)
-        instance.setParameter("heightFogRange", look.heightFogStart, look.heightFogScale, look.heightFogImpact)
+        instance.setFog(look)
         val reflection = extras.linearColor("_CubemapColor", ONE, look.blend)
         instance.setVector(
             "reflectionTint",
@@ -107,6 +104,13 @@ internal class ToonSurface(private val instance: MaterialInstance, extras: Mater
 private fun MaterialInstance.setStage(camera: StageCamera) {
     setParameter("clipFromStage", MaterialInstance.FloatElement.MAT4, camera.clipFromWorld, 0, 1)
     setVector("stageEye", camera.eye, camera.near)
+}
+
+internal fun MaterialInstance.setFog(look: SceneLook) {
+    setVector("distanceFogColor", look.distanceFogColor, look.distanceFogIntensity)
+    setParameter("distanceFogRange", look.distanceFogStart, look.distanceFogScale)
+    setVector("heightFogColor", look.heightFogColor, look.heightFogIntensity)
+    setParameter("heightFogRange", look.heightFogStart, look.heightFogScale, look.heightFogImpact)
 }
 
 internal val ONE = floatArrayOf(1f, 1f, 1f)

@@ -16,6 +16,8 @@ internal class PackModel(
     private val emitters: List<ParticleEmitter>,
 ) {
     private val effects = surfaces.filterIsInstance<EffectSurface>().associateBy { it.materialName }
+    val water = surfaces.filterIsInstance<WaterSurface>()
+
     private var batches: List<ParticleBatch> = emptyList()
 
     val animations: List<String> by lazy {
@@ -24,15 +26,22 @@ internal class PackModel(
     }
 
     fun addTo(engine: Engine, scene: Scene) {
+        val renderables = engine.renderableManager
         if (manifest.type == PackType.CHARACTER) {
-            val renderables = engine.renderableManager
-            asset.renderableEntities.forEach { renderables.setCulling(renderables.getInstance(it), false) }
+            asset.renderableEntities.forEach {
+                val renderable = renderables.getInstance(it)
+                renderables.setCulling(renderable, false)
+                renderables.setLayerMask(renderable, WaterMirror.ALL_LAYERS, WaterMirror.MOVING_LAYER)
+            }
         }
         scene.addEntities(asset.renderableEntities)
         val materials = asset.instance.materialInstances.associateBy { it.name }
         val scratch = ParticleScratch()
         batches = emitters.groupBy { it.materialName }.mapNotNull { (name, group) ->
             materials[name]?.let { ParticleBatch(engine, group, it, scratch) }
+        }
+        batches.forEach {
+            renderables.setLayerMask(renderables.getInstance(it.entity), WaterMirror.ALL_LAYERS, WaterMirror.MOVING_LAYER)
         }
         scene.addEntities(batches.map { it.entity }.toIntArray())
     }

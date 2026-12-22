@@ -10,6 +10,7 @@ import com.google.android.filament.gltfio.AssetLoader
 import com.google.android.filament.gltfio.Gltfio
 import com.google.android.filament.gltfio.ResourceLoader
 import dev.grwallpaper.packs.LoadedPack
+import dev.grwallpaper.packs.PackCamera
 import dev.grwallpaper.packs.PackManifest
 import dev.grwallpaper.packs.PackPostProcess
 import dev.grwallpaper.packs.PackStateSwitch
@@ -20,6 +21,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
     private val engine = Engine.Builder().backend(backend).build()
     private val renderer = engine.createRenderer()
     private val sceneLayer = RenderLayer(engine)
+    private val waterMirror = WaterMirror(engine, sceneLayer.scene)
     private val stageCamera = StageCamera()
     private val provider = GrMaterialProvider(engine, context.assets)
     private val postProcessor = PostProcessor(engine, provider.material("highlights"), provider.material("composite"))
@@ -58,6 +60,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
             cancel(it)
         }
         if (type == PackType.SCENE) {
+            waterMirror.setSurfaces(emptyList(), PackCamera())
             sceneModel?.let(::destroyModel)
             sceneModel = null
             postProcessor.configure(PackPostProcess(), null)
@@ -120,6 +123,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         sceneLayer.view.renderTarget = null
         postProcessor.resize(width, height)
         sceneLayer.resize(width, height, postProcessor.target)
+        waterMirror.resize(width, height)
         stageCamera.resize(width, height)
         placeCharacter()
     }
@@ -134,6 +138,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         updateAnimation(delta)
         val target = swapChain ?: return
         if (renderer.beginFrame(target, frameTimeNanos)) {
+            waterMirror.render(renderer)
             renderer.render(sceneLayer.view)
             postProcessor.render(renderer)
             renderer.endFrame()
@@ -144,6 +149,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         detachSurface()
         loading?.let(::cancel)
         listOfNotNull(sceneModel, characterModel).forEach(::destroyModel)
+        waterMirror.destroy()
         postProcessor.destroy()
         assetLoader.destroy()
         provider.destroyMaterials()
@@ -188,6 +194,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
             sceneModel?.let(::destroyModel)
             sceneModel = model
             model.manifest.camera?.let(sceneLayer::setCamera)
+            waterMirror.setSurfaces(model.water, model.manifest.camera ?: PackCamera())
             stateBlend.configure(model.manifest.stateSwitch ?: PackStateSwitch())
             postProcessor.configure(model.manifest.postProcess ?: PackPostProcess(), model.lut)
         } else {
@@ -220,6 +227,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
     private fun updateLook() {
         val look = SceneLook.of(sceneModel?.manifest, stateBlend.value)
         sceneModel?.apply(look)
+        waterMirror.invalidate()
         characterModel?.apply(look)
         postProcessor.setLutRate(look.lutRate)
     }

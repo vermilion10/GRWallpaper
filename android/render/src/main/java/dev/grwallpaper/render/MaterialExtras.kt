@@ -12,6 +12,7 @@ import kotlinx.serialization.json.floatOrNull
 
 private val emptyObject = JsonObject(emptyMap())
 private val identityTransform = listOf(1f, 1f, 0f, 0f)
+private val noDepthArea = floatArrayOf(0f, 0f, 0f, 1f)
 
 private fun parseObject(text: String?): JsonObject =
     if (text.isNullOrBlank()) emptyObject else Json.parseToJsonElement(text) as? JsonObject ?: emptyObject
@@ -33,6 +34,7 @@ internal class MaterialExtras private constructor(source: JsonObject) {
     private val states = source.child("states")
     private val transforms = source.child("transforms")
     private val scrolls = source.child("scroll")
+    private val water = source.child("water")
 
     val shader = source.primitive("shader")?.contentOrNull.orEmpty()
     val keywords = source.list("keywords").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
@@ -41,6 +43,9 @@ internal class MaterialExtras private constructor(source: JsonObject) {
         source.list("secondLightmapTransform").floats().takeIf { it.size == 4 } ?: identityTransform
     val windLimits = source.list("windLimits").floats().takeIf { it.size == 2 }
     val ramp = source.primitive("ramp")?.contentOrNull
+    val waterPlane = water.list("plane").floats().takeIf { it.size == 4 }?.toFloatArray()
+    val waterDepthArea = water.list("depthArea").floats().takeIf { it.size == 4 }?.toFloatArray() ?: noDepthArea
+    val waterMirrors = water.primitive("mirror")?.booleanOrNull ?: false
     val changesWithState = states.isNotEmpty()
 
     fun hasState(name: String) = name in states

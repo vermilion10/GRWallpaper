@@ -58,6 +58,7 @@ internal class GrMaterialProvider(
         val instance = material(name).createInstance(label ?: name)
         when {
             name == "sky" -> configureSky(instance, key)
+            name == "water" -> configureWater(instance, parsed)
             name == "outline" -> configureOutline(instance, parsed)
             name.startsWith("effect") -> configureEffect(instance, parsed, key)
             name.startsWith("toon") -> configureToon(instance, parsed)
@@ -94,6 +95,7 @@ internal class GrMaterialProvider(
 
     private fun materialName(key: MaterialKey, extras: MaterialExtras): String = when {
         extras.shader == "XSkybox/XAtmosphere" -> "sky"
+        extras.shader.startsWith("XWater/") -> "water"
         extras.shader == "XCharacter/Outline" -> "outline"
         extras.shader == "XEffect/Effect" -> if (extras.float("_DstBlend") == 1f) "effect_add" else "effect_blend"
         "XCharacter" in extras.shader -> if (key.alphaMode == ALPHA_BLEND) "toon_blend" else "toon_opaque"
@@ -150,6 +152,13 @@ internal class GrMaterialProvider(
         instance.setMatrix("skyRotation", FloatArray(9) { rotation[it] * scale })
         instance.setVector("skyTranslation", FloatArray(3) { local[12 + it] * scale })
         created += SkySurface(instance)
+    }
+
+    private fun configureWater(instance: MaterialInstance, extras: MaterialExtras) {
+        WATER_MATRICES.forEach { instance.setMatrix(it, IDENTITY) }
+        listOf("normalMap", "metallicRoughnessMap").forEach { instance.setParameter(it, flatNormal, sampler) }
+        instance.setParameter("occlusionMap", white, sampler)
+        created += WaterSurface(instance, extras)
     }
 
     private fun configureEffect(instance: MaterialInstance, extras: MaterialExtras, key: MaterialKey) {
@@ -234,6 +243,8 @@ internal class GrMaterialProvider(
             "occlusionUvMatrix",
             "emissiveUvMatrix",
         )
+        val WATER_MATRICES =
+            listOf("baseColorUvMatrix", "metallicRoughnessUvMatrix", "normalUvMatrix", "occlusionUvMatrix")
         val UV_MATRICES = listOf(
             "baseColorUvMatrix",
             "metallicRoughnessUvMatrix",

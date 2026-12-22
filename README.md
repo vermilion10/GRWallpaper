@@ -7,7 +7,7 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 ## Features
 
 - Real-time 3D scenes with their baked lighting, rendered natively with [Filament](https://github.com/google/filament)
-- Atmosphere from the original scene data: sky, distance and height fog, reflections, color grading, bloom, drifting mist, light shafts, waterfalls, leaves and birds
+- Atmosphere from the original scene data: sky, distance and height fog, reflections, color grading, bloom, drifting mist, light shafts, waterfalls, rippling water with mirrored scenery, leaves and birds
 - A 3D assistant character with idle animations, touch reactions, voice lines, and hair and clothes that move with them
 - Scene states switched by tilting the phone, day/night variants and optional scene music
 - Home-screen parallax and gyroscope camera sway
@@ -16,7 +16,7 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 
 ## Status
 
-Early development. The asset pipeline builds scene and character packs. The app imports and manages packs, previews them in 3D and sets the live wallpaper, which has atmosphere effects, tilt-switched scene states, gyroscope sway, page parallax, tap reactions, voice lines, and hair and cloth movement. Character position controls, scene music and water surfaces are not available yet.
+Early development. The asset pipeline builds scene and character packs. The app imports and manages packs, previews them in 3D and sets the live wallpaper, which has atmosphere effects, tilt-switched scene states, gyroscope sway, page parallax, tap reactions, voice lines, and hair and cloth movement. Character position controls and scene music are not available yet.
 
 ## How it works
 

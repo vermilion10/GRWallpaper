@@ -26,6 +26,7 @@ internal class RenderLayer(private val engine: Engine) {
         view.camera = camera
         view.isPostProcessingEnabled = false
         view.setShadowingEnabled(false)
+        view.setVisibleLayers(WaterMirror.ALL_LAYERS, WaterMirror.SCENERY_LAYER or WaterMirror.MOVING_LAYER)
     }
 
     fun setCamera(settings: PackCamera) {
