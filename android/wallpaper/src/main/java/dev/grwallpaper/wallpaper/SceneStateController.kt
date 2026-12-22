@@ -30,6 +30,14 @@ class SceneStateController(
     private var clock: PackClock? = null
     private var tilt: TiltSwitch? = null
     private var mode = SceneMode.AUTO
+    var tiltEnabled = true
+        set(value) {
+            if (field == value) return
+            field = value
+            tilt?.reset()
+            apply(immediately = false)
+        }
+
     private var firstEventNanos = 0L
     private var started = false
     private var listening = false
@@ -97,7 +105,7 @@ class SceneStateController(
     }
 
     private fun updateListening() {
-        val wanted = started && mode == SceneMode.AUTO && tilt != null && gravity != null
+        val wanted = started && mode == SceneMode.AUTO && tiltEnabled && tilt != null && gravity != null
         if (wanted == listening) return
         listening = wanted
         if (wanted) {

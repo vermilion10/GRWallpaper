@@ -43,7 +43,6 @@ class SceneMusic(private val context: Context) {
     fun start() {
         if (!visible) {
             val events = IntentFilter(Intent.ACTION_USER_PRESENT)
-            events.addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
             context.registerReceiver(changes, events, Context.RECEIVER_NOT_EXPORTED)
             audio.registerAudioPlaybackCallback(playback, handler)
         }
@@ -68,7 +67,7 @@ class SceneMusic(private val context: Context) {
     private fun update() {
         handler.removeCallbacks(check)
         val current = track
-        val wanted = visible && enabled && volume > 0f && audio.ringerMode == AudioManager.RINGER_MODE_NORMAL
+        val wanted = visible && enabled && volume > 0f
         val locked = keyguard.isKeyguardLocked
         if (current != null && wanted && !locked) output.play(this, current, volume) else output.stop(this)
         if (wanted && locked) settle()

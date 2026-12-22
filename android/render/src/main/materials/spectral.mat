@@ -1,0 +1,53 @@
+material {
+    name : grspectral,
+    shadingModel : unlit,
+    ${BLENDING}
+    culling : back,
+    depthWrite : true,
+    flipUV : false,
+    requires : [ uv0, tangents ],
+    variables : [ stagePosition ],
+    variantFilter : [ fog, vsm, ssr, stereo ],
+    parameters : [
+    { type : mat3, name : baseColorUvMatrix },
+    { type : float4, name : baseColorFactor },
+    { type : float3, name : emissiveFactor },
+    { type : float, name : metallicFactor },
+    { type : float, name : roughnessFactor },
+    { type : float, name : normalScale },
+    { type : float, name : aoStrength },
+    { type : mat4, name : clipFromStage, precision : high },
+    { type : float4, name : stageEye, precision : high },
+    { type : float4, name : mainColor },
+    { type : float4, name : rimColor },
+    { type : float2, name : mainTiling, precision : high },
+    { type : float, name : rimRange },
+    { type : float, name : presence },
+    { type : sampler2d, name : baseColorMap }
+    ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 position = getUserWorldFromWorldMatrix() * material.worldPosition;
+        material.stagePosition = position;
+        highp vec4 clip = materialParams.clipFromStage * position;
+        clip.z = 0.5 * clip.w + 0.5 * materialParams.stageEye.w;
+        material.worldPosition = getWorldFromClipMatrix() * clip;
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 screen = getNormalizedViewportCoord().xy;
+        screen.x *= getResolution().x / getResolution().y;
+        vec3 pattern = texture(materialParams_baseColorMap, screen * materialParams.mainTiling).rgb;
+        vec3 v = normalize(materialParams.stageEye.xyz - variable_stagePosition.xyz);
+        float facing = saturate(dot(getWorldNormalVector(), v));
+        float rim = saturate((1.0 - facing - materialParams.rimRange) / (1.0 - materialParams.rimRange));
+        vec3 color = pattern * materialParams.mainColor.rgb;
+        color = mix(color, materialParams.rimColor.rgb, rim * materialParams.rimColor.a);
+        material.baseColor = vec4(color, materialParams.presence);
+    }
+}

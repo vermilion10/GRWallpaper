@@ -26,7 +26,6 @@ internal class VoicePlayer(context: Context) {
 
     fun play(voice: ByteArray) {
         stop()
-        if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
         if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
         val next = MediaPlayer().also { player = it }
         next.setAudioAttributes(attributes)

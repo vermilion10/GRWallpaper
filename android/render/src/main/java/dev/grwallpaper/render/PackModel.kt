@@ -19,6 +19,10 @@ internal class PackModel(
     val faces = surfaces.filterIsInstance<ToonSurface>().mapNotNull { surface ->
         surface.facing?.let { surface to asset.getFirstEntityByName(it) }
     }
+    var props: Props? = null
+        private set
+    var mouth: Mouth? = null
+        private set
     val water = surfaces.filterIsInstance<WaterSurface>()
 
     private var batches: List<ParticleBatch> = emptyList()
@@ -36,6 +40,8 @@ internal class PackModel(
                 renderables.setCulling(renderable, false)
                 renderables.setLayerMask(renderable, WaterMirror.ALL_LAYERS, WaterMirror.MOVING_LAYER)
             }
+            props = Props(manifest.props, asset, surfaces, engine)
+            mouth = Mouth(asset, renderables)
         }
         val waterNames = water.map { it.materialName }.toSet()
         asset.renderableEntities.map(renderables::getInstance).filter { renderable ->
@@ -43,7 +49,8 @@ internal class PackModel(
                 renderables.getMaterialInstanceAt(renderable, it).name in waterNames
             }
         }.forEach { renderables.setPriority(it, WATER_PRIORITY) }
-        scene.addEntities(asset.renderableEntities)
+        val hidden = props?.entities.orEmpty()
+        scene.addEntities(asset.renderableEntities.filter { it !in hidden }.toIntArray())
         val materials = asset.instance.materialInstances.associateBy { it.name }
         val scratch = ParticleScratch()
         batches = emitters.groupBy { it.materialName }.mapNotNull { (name, group) ->

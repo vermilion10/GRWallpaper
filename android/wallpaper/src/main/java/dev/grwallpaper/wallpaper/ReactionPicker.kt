@@ -8,6 +8,11 @@ class ReactionPicker(reactions: List<PackReaction>, private val random: Random =
     private val byTaps = reactions
         .flatMap { reaction -> reaction.triggers.filter { it.type == PackTrigger.TAP }.map { it to reaction } }
         .groupBy({ it.first.value }, { Choice(it.second, it.first.weight) })
+    private val byTrigger = reactions
+        .flatMap { reaction -> reaction.triggers.filter { it.type != PackTrigger.TAP }.map { it to reaction } }
+        .groupBy({ it.first.type }, { Choice(it.second, it.first.weight) })
+    private val moving = reactions.filter { it.animation != null }.distinctBy { it.animation }.map { Choice(it, 1) }
+    private var lastMove: String? = null
     private val played = mutableSetOf<String>()
 
     fun pick(taps: Int): PackReaction? {
@@ -20,6 +25,14 @@ class ReactionPicker(reactions: List<PackReaction>, private val random: Random =
         val chosen = weighted(fresh)
         played += chosen.id
         return chosen
+    }
+
+    fun pick(trigger: String): PackReaction? = byTrigger[trigger]?.let(::weighted)
+
+    fun pickMove(): PackReaction? {
+        val fresh = moving.filter { it.reaction.animation != lastMove }.ifEmpty { moving }
+        if (fresh.isEmpty()) return null
+        return weighted(fresh).also { lastMove = it.animation }
     }
 
     private fun weighted(choices: List<Choice>): PackReaction {

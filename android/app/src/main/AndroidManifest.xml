@@ -9,6 +9,8 @@
         android:allowBackup="false"
         android:label="@string/app_name"
         android:theme="@style/Theme.GRWallpaper">
+        <profileable android:shell="true" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"

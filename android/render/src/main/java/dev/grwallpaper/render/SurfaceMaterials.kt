@@ -134,6 +134,44 @@ internal class ToonSurface(private val instance: MaterialInstance, extras: Mater
     }
 }
 
+internal class PropSurface(private val instance: MaterialInstance, extras: MaterialExtras) : SurfaceMaterial {
+    init {
+        instance.setParameter("cutoff", extras.float("_Cutoff", 0.5f))
+    }
+
+    override fun apply(look: SceneLook) {
+        instance.setVector("characterLight", look.characterLight)
+        instance.setVector("shadeColor", look.shades[1])
+        instance.setVector("lightDirection", look.characterDirection)
+    }
+
+    override fun project(camera: StageCamera) = instance.setStage(camera)
+}
+
+internal class SpectralSurface(private val instance: MaterialInstance, extras: MaterialExtras) : SurfaceMaterial {
+    private val rim = extras.linearColor("_RimColor", ONE)
+    private val rimStrength = extras.alpha("_RimColor", 0f, 1f)
+
+    val materialName: String get() = instance.name
+
+    init {
+        val color = extras.linearColor("_MainTexColor", ONE)
+        val brightness = extras.float("_EffectBrightness", 1f)
+        instance.setVector("mainColor", FloatArray(3) { color[it] * brightness }, 1f)
+        val (scaleX, scaleY) = extras.transform("_MainTex").toList()
+        instance.setParameter("mainTiling", scaleX, scaleY)
+        instance.setParameter("rimRange", extras.float("_RimRange", 0.5f))
+        fade(1f, 1f)
+    }
+
+    fun fade(presence: Float, rimPresence: Float) {
+        instance.setParameter("presence", presence)
+        instance.setVector("rimColor", rim, rimStrength * rimPresence)
+    }
+
+    override fun project(camera: StageCamera) = instance.setStage(camera)
+}
+
 internal class SparkleSurface(private val instance: MaterialInstance, extras: MaterialExtras) : SurfaceMaterial {
     private val speed = extras.float("_ShiningSpeed") / UNITY_TIME_SCALE
     private var drift = 0f

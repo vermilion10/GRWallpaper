@@ -13,6 +13,8 @@ class StateBlend {
     var turning = false
         private set
 
+    val isMoving: Boolean get() = turning || value != target.toFloat()
+
     private var start = 0f
     private var queued: Int? = null
     private var turns = false

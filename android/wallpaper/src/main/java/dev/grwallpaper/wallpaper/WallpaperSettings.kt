@@ -19,6 +19,24 @@ object SceneMode {
     const val AUTO = -1
 }
 
+object IdleMode {
+    const val STILL = 0
+    const val CALM = 1
+    const val LIVELY = 2
+}
+
+object Detail {
+    const val LIGHT = 0
+    const val BALANCED = 1
+    const val FULL = 2
+
+    fun scaleOf(level: Int) = when (level) {
+        LIGHT -> 0.5f
+        BALANCED -> 0.7f
+        else -> 1f
+    }
+}
+
 data class PackSelection(val sceneId: String? = null, val characterId: String? = null, val revision: Int = 0) {
     fun idOf(type: PackType) = if (type == PackType.SCENE) sceneId else characterId
 }
@@ -27,7 +45,11 @@ data class WallpaperSettings(
     val sceneMode: Int = SceneMode.AUTO,
     val frameRate: Int = 30,
     val voice: Boolean = true,
-    val cameraSway: Boolean = true,
+    val motion: Boolean = true,
+    val touch: Boolean = true,
+    val greetings: Boolean = true,
+    val idle: Int = IdleMode.CALM,
+    val detail: Int = Detail.BALANCED,
     val breeze: Boolean = true,
     val music: Boolean = false,
     val musicVolume: Float = 0.6f,
@@ -47,7 +69,11 @@ class WallpaperSettingsStore(context: Context) {
                 sceneMode = stored[SCENE_MODE] ?: defaults.sceneMode,
                 frameRate = stored[FRAME_RATE] ?: defaults.frameRate,
                 voice = stored[VOICE] ?: defaults.voice,
-                cameraSway = stored[CAMERA_SWAY] ?: defaults.cameraSway,
+                motion = stored[MOTION] ?: defaults.motion,
+                touch = stored[TOUCH] ?: defaults.touch,
+                greetings = stored[GREETINGS] ?: defaults.greetings,
+                idle = stored[IDLE] ?: defaults.idle,
+                detail = stored[DETAIL] ?: defaults.detail,
                 breeze = stored[BREEZE] ?: defaults.breeze,
                 music = stored[MUSIC] ?: defaults.music,
                 musicVolume = stored[MUSIC_VOLUME] ?: defaults.musicVolume,
@@ -63,7 +89,15 @@ class WallpaperSettingsStore(context: Context) {
 
     suspend fun setVoice(value: Boolean) = set(VOICE, value)
 
-    suspend fun setCameraSway(value: Boolean) = set(CAMERA_SWAY, value)
+    suspend fun setMotion(value: Boolean) = set(MOTION, value)
+
+    suspend fun setTouch(value: Boolean) = set(TOUCH, value)
+
+    suspend fun setGreetings(value: Boolean) = set(GREETINGS, value)
+
+    suspend fun setIdle(value: Int) = set(IDLE, value)
+
+    suspend fun setDetail(value: Int) = set(DETAIL, value)
 
     suspend fun setBreeze(value: Boolean) = set(BREEZE, value)
 
@@ -89,7 +123,11 @@ class WallpaperSettingsStore(context: Context) {
         val SCENE_MODE = intPreferencesKey("scene_mode")
         val FRAME_RATE = intPreferencesKey("frame_rate")
         val VOICE = booleanPreferencesKey("voice")
-        val CAMERA_SWAY = booleanPreferencesKey("camera_sway")
+        val MOTION = booleanPreferencesKey("camera_sway")
+        val TOUCH = booleanPreferencesKey("touch")
+        val GREETINGS = booleanPreferencesKey("greetings")
+        val IDLE = intPreferencesKey("idle")
+        val DETAIL = intPreferencesKey("detail")
         val BREEZE = booleanPreferencesKey("breeze")
         val MUSIC = booleanPreferencesKey("music")
         val MUSIC_VOLUME = floatPreferencesKey("music_volume")

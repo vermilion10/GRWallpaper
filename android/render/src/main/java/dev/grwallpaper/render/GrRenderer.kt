@@ -18,7 +18,10 @@ import dev.grwallpaper.packs.PackManifest
 import dev.grwallpaper.packs.PackPostProcess
 import dev.grwallpaper.packs.PackStateSwitch
 import dev.grwallpaper.packs.PackType
+import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPENGL) {
     private val engine = Engine.Builder().backend(backend).build()
@@ -42,14 +45,41 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
     private var clip: ClipPlayback? = null
     private var springs: SpringBones? = null
     private var idleTime = 0f
+    private val drawnTilt = FloatArray(2)
     private val jointWorld = FloatArray(16)
+    private val leash = Leash(WALK_REACH)
+    private var standing = FloatArray(16)
+    private val moved = FloatArray(16)
 
     private val stateBlend = StateBlend()
+    private var width = 0
+    private var height = 0
+    private var restlessSeconds = SETTLE_SECONDS
+
+    var resolutionScale = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            if (width > 0) resizeTargets()
+            wake()
+        }
+
+    var still = false
+        set(value) {
+            if (field == value) return
+            field = value
+            wake()
+        }
+
+    val needsFrame: Boolean
+        get() = !still || restlessSeconds > 0f || isReacting || loading != null || queue.isNotEmpty() ||
+            undrawn.isNotEmpty() || firstFrame != null || stateBlend.isMoving
 
     var breeze = false
         set(value) {
             field = value
             springs?.breeze = value
+            wake()
         }
 
     var characterPositions: Map<String, CharacterPositions> = emptyMap()
@@ -57,6 +87,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
             if (field == value) return
             field = value
             placeCharacter()
+            wake()
         }
 
     var onModelReady: ((PackManifest) -> Unit)? = null
@@ -84,6 +115,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
             clip = null
         }
         updateLook()
+        wake()
     }
 
     fun setSceneState(index: Int, immediately: Boolean = false) {
@@ -92,9 +124,15 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
             updateLook()
             sceneModel?.settle(stateBlend.target)
         }
+        wake()
     }
 
     fun setTilt(horizontalDegrees: Float, verticalDegrees: Float, scenePanDegrees: Float) {
+        val moved = abs(horizontalDegrees + scenePanDegrees - drawnTilt[0]) + abs(verticalDegrees - drawnTilt[1])
+        if (still && moved < STILL_TILT_DEGREES) return
+        drawnTilt[0] = horizontalDegrees + scenePanDegrees
+        drawnTilt[1] = verticalDegrees
+        if (still) restlessSeconds = max(restlessSeconds, TILT_SECONDS)
         sceneLayer.setTilt(horizontalDegrees + scenePanDegrees, verticalDegrees)
         stageCamera.setTilt(horizontalDegrees, verticalDegrees)
         characterModel?.project(stageCamera)
@@ -102,10 +140,17 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
 
     val isReacting: Boolean get() = clip != null
 
-    fun play(animation: String) {
+    val hasCharacter: Boolean get() = characterModel != null
+
+    fun play(animation: String, speaking: Boolean = true) {
         val model = characterModel ?: return
         val index = model.animations.indexOf(animation)
-        if (index >= 0) clip = ClipPlayback(index, model.asset.instance.animator.getAnimationDuration(index))
+        if (index < 0) return
+        clip = ClipPlayback(animation, index, model.asset.instance.animator.getAnimationDuration(index), speaking)
+    }
+
+    fun wake() {
+        restlessSeconds = SETTLE_SECONDS
     }
 
     fun touchesCharacter(x: Float, y: Float): Boolean {
@@ -123,6 +168,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
     fun attachSurface(surface: Surface, flags: Long) {
         detachSurface()
         swapChain = engine.createSwapChain(surface, flags)
+        wake()
     }
 
     fun detachSurface() {
@@ -135,14 +181,15 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
     }
 
     fun resize(width: Int, height: Int) {
+        this.width = width
+        this.height = height
         portrait = height > width
-        sceneLayer.view.renderTarget = null
-        postProcessor.resize(width, height)
-        sceneLayer.resize(width, height, postProcessor.target)
+        resizeTargets()
         waterMirror.resize(width, height)
         stageCamera.resize(width, height)
         placeCharacter()
         springs?.reset()
+        wake()
     }
 
     fun render(frameTimeNanos: Long) {
@@ -151,8 +198,10 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         lastFrameNanos = frameTimeNanos
         updateLoading()
         reportDrawn()
+        restlessSeconds = max(restlessSeconds - delta, 0f)
+        val sceneryDelta = if (still && !stateBlend.isMoving) 0f else delta
         if (stateBlend.advance(delta)) updateLook()
-        sceneModel?.animate(delta, stateBlend.target, sceneLayer.particleCamera)
+        sceneModel?.animate(sceneryDelta, stateBlend.target, sceneLayer.particleCamera)
         updateAnimation(delta)
         val target = swapChain ?: return
         if (renderer.beginFrame(target, frameTimeNanos)) {
@@ -229,6 +278,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         placeCharacter()
         springs?.reset()
         model.addTo(engine, sceneLayer.scene)
+        wake()
         model.settle(stateBlend.target)
         undrawn += model.manifest
     }
@@ -274,7 +324,8 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         val animator = model.asset.instance.animator
         val idle = model.animations.indexOf(model.manifest.animations.idle)
         if (idle >= 0) {
-            idleTime = (idleTime + delta) % animator.getAnimationDuration(idle).coerceAtLeast(MAX_FRAME_SECONDS)
+            val step = if (still && clip == null) 0f else delta
+            idleTime = (idleTime + step) % animator.getAnimationDuration(idle).coerceAtLeast(MAX_FRAME_SECONDS)
         }
         springs?.restore()
         val active = clip
@@ -284,10 +335,16 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
             val edge = min(active.time, active.duration - active.time)
             val weight = (edge / CLIP_FADE_SECONDS).coerceIn(0f, 1f)
             if (idle >= 0 && weight < 1f) animator.applyCrossFade(idle, idleTime, weight)
-            if (active.time >= active.duration) clip = null
+            if (!active.speaking) model.mouth?.close()
+            if (active.time >= active.duration) {
+                clip = null
+                wake()
+            }
         } else if (idle >= 0) {
             animator.applyAnimation(idle, idleTime)
         }
+        keepInView(model, resting = active == null)
+        model.props?.show(sceneLayer.scene, clip?.name, active?.time ?: 0f)
         springs?.simulate(delta)
         animator.updateBoneMatrices()
         model.surfaces.forEach { it.animate(delta) }
@@ -295,6 +352,14 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         model.faces.forEach { (surface, joint) ->
             if (transforms.hasComponent(joint)) surface.face(transforms.getWorldTransform(transforms.getInstance(joint), jointWorld))
         }
+    }
+
+    private fun resizeTargets() {
+        val scaledWidth = max((width * resolutionScale).roundToInt(), 1)
+        val scaledHeight = max((height * resolutionScale).roundToInt(), 1)
+        sceneLayer.view.renderTarget = null
+        postProcessor.resize(scaledWidth, scaledHeight, width, height)
+        sceneLayer.resize(scaledWidth, scaledHeight, postProcessor.target)
     }
 
     private fun placeCharacter() {
@@ -317,20 +382,48 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         )
         stageCamera.setPosition(position)
         character.project(stageCamera)
+        standing = stageMatrix(stage, placement, position.turn)
+        leash.release()
         val transforms = engine.transformManager
-        transforms.setTransform(transforms.getInstance(character.asset.root), stageMatrix(stage, placement, position.turn))
+        transforms.setTransform(transforms.getInstance(character.asset.root), standing)
+    }
+
+    private fun keepInView(model: PackModel, resting: Boolean) {
+        val head = model.faces.firstOrNull()?.second ?: return
+        val transforms = engine.transformManager
+        if (sceneModel == null || !transforms.hasComponent(head)) return
+        transforms.getWorldTransform(transforms.getInstance(head), jointWorld)
+        val headX = jointWorld[12] - leash.x
+        val headZ = jointWorld[14] - leash.z
+        val pulled = leash.x != 0f || leash.z != 0f
+        if (resting) leash.rest(headX, headZ) else leash.pull(headX, headZ)
+        if (!pulled && leash.x == 0f && leash.z == 0f) return
+        standing.copyInto(moved)
+        moved[12] += leash.x
+        moved[14] += leash.z
+        transforms.setTransform(transforms.getInstance(model.asset.root), moved)
     }
 
     private class LoadingModel(val model: PackModel, val loader: ResourceLoader)
 
     private class FirstFrame(val fence: Fence, val models: List<PackManifest>)
 
-    private class ClipPlayback(val index: Int, val duration: Float, var time: Float = 0f)
+    private class ClipPlayback(
+        val name: String,
+        val index: Int,
+        val duration: Float,
+        val speaking: Boolean,
+        var time: Float = 0f,
+    )
 
     companion object {
         private const val MAX_FRAME_SECONDS = 0.1f
         private const val CLIP_FADE_SECONDS = 0.25f
         private const val TOUCH_RADIUS = 0.12f
+        private const val WALK_REACH = 0.4f
+        private const val SETTLE_SECONDS = 2f
+        private const val TILT_SECONDS = 0.1f
+        private const val STILL_TILT_DEGREES = 0.05f
 
         init {
             Gltfio.init()

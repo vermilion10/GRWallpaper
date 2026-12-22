@@ -16,15 +16,19 @@ class GyroTilt(context: Context, private val onTilt: (Float, Float) -> Unit) : S
     private val integrator = TiltIntegrator()
     private var lastEventNanos = 0L
 
-    fun start() {
-        lastEventNanos = 0L
-        gyroscope?.let { sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
-    }
+    private var listening = false
 
-    fun stop() {
-        sensors.unregisterListener(this)
-        integrator.reset()
-        onTilt(0f, 0f)
+    fun listen(wanted: Boolean) {
+        if (wanted == listening || gyroscope == null) return
+        listening = wanted
+        if (wanted) {
+            lastEventNanos = 0L
+            sensors.registerListener(this, gyroscope, SAMPLE_MICROS)
+        } else {
+            sensors.unregisterListener(this)
+            integrator.reset()
+            onTilt(0f, 0f)
+        }
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -44,4 +48,8 @@ class GyroTilt(context: Context, private val onTilt: (Float, Float) -> Unit) : S
     }
 
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
+
+    private companion object {
+        const val SAMPLE_MICROS = 33_000
+    }
 }

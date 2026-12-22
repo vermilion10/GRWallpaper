@@ -1,0 +1,49 @@
+material {
+    name : grprop,
+    shadingModel : unlit,
+    blending : opaque,
+    culling : none,
+    flipUV : false,
+    requires : [ uv0, tangents ],
+    variables : [ stagePosition ],
+    variantFilter : [ fog, vsm, ssr, stereo ],
+    parameters : [
+    { type : mat3, name : baseColorUvMatrix },
+    { type : float4, name : baseColorFactor },
+    { type : float3, name : emissiveFactor },
+    { type : float, name : metallicFactor },
+    { type : float, name : roughnessFactor },
+    { type : float, name : normalScale },
+    { type : float, name : aoStrength },
+    { type : mat4, name : clipFromStage, precision : high },
+    { type : float4, name : stageEye, precision : high },
+    { type : float3, name : characterLight },
+    { type : float3, name : shadeColor },
+    { type : float3, name : lightDirection },
+    { type : float, name : cutoff },
+    { type : sampler2d, name : baseColorMap }
+    ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 position = getUserWorldFromWorldMatrix() * material.worldPosition;
+        material.stagePosition = position;
+        highp vec4 clip = materialParams.clipFromStage * position;
+        clip.z = 0.5 * clip.w + 0.5 * materialParams.stageEye.w;
+        material.worldPosition = getWorldFromClipMatrix() * clip;
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 base = texture(materialParams_baseColorMap, getUV0());
+        if (base.a < materialParams.cutoff) discard;
+        vec3 n = getWorldNormalVector();
+        if (!gl_FrontFacing) n = -n;
+        float lit = smoothstep(0.35, 0.65, dot(n, materialParams.lightDirection) * 0.5 + 0.5);
+        vec3 color = base.rgb * mix(materialParams.shadeColor, vec3(1.0), lit) * materialParams.characterLight;
+        material.baseColor = vec4(color, 0.0);
+    }
+}

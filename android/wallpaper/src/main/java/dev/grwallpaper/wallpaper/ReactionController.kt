@@ -6,6 +6,7 @@ import android.os.Looper
 import dev.grwallpaper.packs.LoadedPack
 import dev.grwallpaper.packs.PackReaction
 import dev.grwallpaper.render.GrRenderer
+import kotlin.random.Random
 
 class ReactionController(
     context: Context,
@@ -17,7 +18,9 @@ class ReactionController(
     private val finishTaps = Runnable(::react)
     private var voices = emptyMap<String, ByteArray>()
     private var picker: ReactionPicker? = null
+    private val wander = Runnable(::move)
     private var taps = 0
+    private var active = false
 
     val isBusy: Boolean get() = renderer.isReacting || voice.isPlaying
 
@@ -27,35 +30,78 @@ class ReactionController(
             if (!value) voice.stop()
         }
 
+    var touchEnabled = true
+
+    var lively = false
+        set(value) {
+            if (field == value) return
+            field = value
+            scheduleMove()
+        }
+
+    fun start() {
+        active = true
+        scheduleMove()
+    }
+
     fun setCharacter(pack: LoadedPack?) {
-        stop()
+        handler.removeCallbacks(finishTaps)
+        silence()
         picker = pack?.let { ReactionPicker(it.manifest.reactions) }
         voices = pack?.voices.orEmpty()
     }
 
     fun tap(x: Float, y: Float) {
-        if (isBusy || !renderer.touchesCharacter(x, y)) return
+        if (!touchEnabled || isBusy || !renderer.touchesCharacter(x, y)) return
         taps++
         handler.removeCallbacks(finishTaps)
         handler.postDelayed(finishTaps, TAP_INTERVAL_MILLIS)
     }
 
+    fun respond(trigger: String): Boolean {
+        if (isBusy || !renderer.hasCharacter) return false
+        picker?.pick(trigger)?.let(::perform)
+        return true
+    }
+
     fun stop() {
+        active = false
         handler.removeCallbacks(finishTaps)
+        handler.removeCallbacks(wander)
+        silence()
+    }
+
+    private fun silence() {
         taps = 0
         voice.stop()
+    }
+
+    private fun scheduleMove() {
+        handler.removeCallbacks(wander)
+        if (active && lively) handler.postDelayed(wander, Random.nextLong(SHORTEST_REST_MILLIS, LONGEST_REST_MILLIS))
+    }
+
+    private fun move() {
+        if (!isBusy) picker?.pickMove()?.animation?.let { renderer.play(it, speaking = false) }
+        scheduleMove()
     }
 
     private fun react() {
         val reaction = picker?.pick(taps)
         taps = 0
-        if (reaction == null) return
-        reaction.animation?.let(renderer::play)
-        if (voiceEnabled) reaction.voice?.let(voices::get)?.let(voice::play)
+        reaction?.let(::perform)
+    }
+
+    private fun perform(reaction: PackReaction) {
+        val speech = if (voiceEnabled) reaction.voice?.let(voices::get) else null
+        reaction.animation?.let { renderer.play(it, speaking = speech != null) }
+        speech?.let(voice::play)
         onReaction(reaction)
     }
 
     private companion object {
         const val TAP_INTERVAL_MILLIS = 300L
+        const val SHORTEST_REST_MILLIS = 25_000L
+        const val LONGEST_REST_MILLIS = 60_000L
     }
 }

@@ -8,16 +8,16 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 
 - Real-time 3D scenes with their baked lighting, rendered natively with [Filament](https://github.com/google/filament)
 - Atmosphere from the original scene data: sky, distance and height fog, reflections, color grading, bloom, drifting mist, light shafts, waterfalls, rippling water with mirrored scenery, snow and moss, scenery that turns between seasons, leaves and birds
-- 3D assistant characters with toon shading, metal and sparkle effects, idle animations, touch reactions, voice lines, and hair and clothes that move with them
+- 3D assistant characters with toon shading, metal and sparkle effects, lip-synced voice lines, touch reactions, greetings when you return, props such as instruments, and hair and clothes that move with them
 - Scene states switched by tilting the phone, day and night versions that follow the clock, and optional scene music
 - Home-screen parallax and gyroscope camera sway
 - Assistant placement: drag to move, pinch to resize, and turn, saved for each assistant in portrait and landscape
 - Material 3 Expressive app for browsing, previewing and customizing scenes and assistants
-- Battery-aware rendering: stops when hidden, with 30/60 fps caps and a battery saver mode
+- Battery-aware rendering: stops when hidden, with a still mode, three detail levels, 30/60 fps caps and a battery saver mode
 
 ## Status
 
-Early development. The asset pipeline builds scene and character packs. The app imports and manages packs, previews them in 3D and sets the live wallpaper, which has atmosphere effects, scene states switched by tilt or time of day, gyroscope sway, page parallax, tap reactions, voice lines, scene music, and hair and cloth movement. The assistant can be moved, resized and turned.
+Early development. The asset pipeline builds scene and character packs. The app imports and manages packs, previews them in 3D and sets the live wallpaper, which has atmosphere effects, scene states switched by tilt or time of day, gyroscope sway, page parallax, reactions to taps, shakes and returning, voice lines, scene music, and hair and cloth movement. The assistant can be moved, resized and turned.
 
 ## How it works
 
@@ -63,6 +63,8 @@ Export a character with its skeleton, skin weights, facial blendshapes, animatio
 uv run pipeline/export_character.py path/to/decrypted r1luxiyamd010021.prefab --clips r1luxiyamdcommondisplay --output out/character
 ```
 
+Some animations use an object that the game keeps in a separate effect prefab, such as an instrument. `--effects-from` adds a folder of decrypted effect bundles, and `--effect CLIP=PREFAB` attaches a prefab to one animation (`CLIP@NODE=PREFAB` attaches it to a specific node). Both can be repeated. The object appears only while that animation plays.
+
 Render the character posed at a frame of one of its clips:
 
 ```bash
@@ -90,13 +92,15 @@ Building needs JDK 21 and the Android SDK (platform 37). Shaders are compiled du
 
 ```bash
 cd android
-./gradlew :app:assembleDebug
+./gradlew :app:assembleRelease
 ```
+
+The release build is signed with the local debug key, so it installs directly. Debug builds (`:app:assembleDebug`) work too but use noticeably more CPU.
 
 Install the APK:
 
 ```bash
-adb install app/build/outputs/apk/debug/app-debug.apk
+adb install app/build/outputs/apk/release/app-release.apk
 ```
 
 ## Using the app
@@ -110,11 +114,17 @@ Tap **Library** to choose the scene and assistant, remove packs and change setti
 | Setting | What it does |
 | --- | --- |
 | Scene state | Keeps one state, or switches by itself. Most scenes switch when you tilt the device sideways and return to the first state after a minute. Scenes with a day and a night version follow the clock: day from 6:00 to 18:00, night otherwise |
+| When idle | **Still** holds the picture until something happens and uses the least battery. **Calm** lets the assistant stand and breathe. **Lively** adds a silent random move every 25 to 60 seconds |
+| Touch reactions | Responds when you tap the assistant or shake the device |
+| Greetings | Reacts when you come back after an hour or more, after a longer absence of eight hours, when you have been around for an hour, and when the home screen stays open untouched for two minutes |
+| Device motion | Moves the view and switches scene states as you tilt the device. When off, the motion sensors are not used |
+| Voice lines | Plays a voice line with each reaction, at the media volume |
+| Music | Plays the scene's own track and continues where it left off. Off by default. Stays quiet while another app plays audio and on the lock screen |
+| Detail | **Light**, **Balanced** (default) or **Sharp**. Lower levels draw fewer pixels and keep the device cooler |
 | Frame rate | 30 or 60 fps. Battery Saver limits the wallpaper to 30 fps |
-| Music | Plays the scene's own track and continues where it left off. Off by default. Stays quiet while another app plays audio, on the lock screen, and while the device is on silent or vibrate |
-| Voice lines | Plays a voice line with each reaction. Always quiet while the device is on silent or vibrate |
-| Camera sway | Moves the view as you tilt the device |
 | Breeze | Stirs hair and clothes while the assistant stands still |
+
+Voice lines and music follow the media volume, so they also play while the ringer is on silent. Turn the media volume down or switch them off to keep the wallpaper quiet.
 
 The wallpaper picks up these changes without being set again. It stops rendering while it is hidden or the screen is off.
 

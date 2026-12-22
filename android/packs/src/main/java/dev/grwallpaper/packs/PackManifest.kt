@@ -37,6 +37,7 @@ data class PackManifest(
     val animations: PackAnimations = PackAnimations(),
     val reactions: List<PackReaction> = emptyList(),
     val springs: PackSprings? = null,
+    val props: List<PackProp> = emptyList(),
 ) {
     val images: List<String>
         get() = (states.mapNotNull { it.settings.environment?.image } + listOfNotNull(postProcess?.lut)).distinct()
@@ -227,6 +228,13 @@ data class HeightFog(
 data class PackAnimations(val idle: String? = null, val all: List<String> = emptyList())
 
 @Serializable
+data class PackProp(
+    val animation: String,
+    val materials: List<String> = emptyList(),
+    val fade: List<List<Float>> = emptyList(),
+)
+
+@Serializable
 data class PackSprings(val colliders: List<SpringCollider> = emptyList(), val chains: List<SpringChain> = emptyList())
 
 @Serializable
@@ -267,5 +275,11 @@ data class PackReaction(
 data class PackTrigger(val type: String, val value: Int = 0, val weight: Int = 1) {
     companion object {
         const val TAP = "tap"
+        const val SHAKE = "shake"
+        const val SELECT = "select"
+        const val LOGIN = "login"
+        const val RETURN = "return"
+        const val SESSION = "session"
+        const val IDLE = "idle"
     }
 }

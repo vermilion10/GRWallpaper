@@ -53,11 +53,11 @@ internal class PostProcessor(private val engine: Engine, highlightsMaterial: Mat
     fun setLutRate(rate: Float) =
         composite.instance.setParameter("lutStrength", if (settings.lut == null) 0f else rate * settings.lutContribution)
 
-    fun resize(width: Int, height: Int) {
+    fun resize(width: Int, height: Int, outputWidth: Int, outputHeight: Int) {
         release()
         val buffers = FrameBuffers(engine, width, height)
         highlights.view.resize(buffers.bloomWidth, buffers.bloomHeight, buffers.bloomTarget)
-        composite.view.resize(width, height, null)
+        composite.view.resize(outputWidth, outputHeight, null)
         highlights.instance.setParameter("colorMap", buffers.color, linear)
         highlights.instance.setParameter("texelSize", 0.5f / buffers.bloomWidth, 0.5f / buffers.bloomHeight)
         composite.instance.setParameter("colorMap", buffers.color, linear)
@@ -103,8 +103,14 @@ private class FrameBuffers(engine: Engine, width: Int, height: Int) {
     val sceneTarget: RenderTarget
     val bloomTarget: RenderTarget = RenderTarget.Builder().texture(RenderTarget.AttachmentPoint.COLOR, bloom).build(engine)
 
-    private val depth =
-        attachment(engine, width, height, 1, Texture.InternalFormat.DEPTH24, Texture.Usage.DEPTH_ATTACHMENT)
+    private val depth = Texture.Builder()
+        .width(width)
+        .height(height)
+        .levels(1)
+        .sampler(Texture.Sampler.SAMPLER_2D)
+        .format(Texture.InternalFormat.DEPTH24)
+        .usage(Texture.Usage.DEPTH_ATTACHMENT)
+        .build(engine)
 
     init {
         sceneTarget = RenderTarget.Builder()

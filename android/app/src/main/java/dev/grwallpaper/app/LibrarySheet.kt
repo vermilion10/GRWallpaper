@@ -56,6 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.grwallpaper.packs.PackType
+import dev.grwallpaper.wallpaper.Detail
+import dev.grwallpaper.wallpaper.IdleMode
 import dev.grwallpaper.wallpaper.SceneMode
 import dev.grwallpaper.wallpaper.WallpaperSettings
 
@@ -66,7 +68,11 @@ class SheetActions(
     val setSceneMode: (Int) -> Unit,
     val setFrameRate: (Int) -> Unit,
     val setVoice: (Boolean) -> Unit,
-    val setCameraSway: (Boolean) -> Unit,
+    val setMotion: (Boolean) -> Unit,
+    val setTouch: (Boolean) -> Unit,
+    val setGreetings: (Boolean) -> Unit,
+    val setIdle: (Int) -> Unit,
+    val setDetail: (Int) -> Unit,
     val setBreeze: (Boolean) -> Unit,
     val setMusic: (Boolean) -> Unit,
     val setMusicVolume: (Float) -> Unit,
@@ -118,28 +124,54 @@ fun LibrarySheet(
 
             val states = scene?.manifest?.states.orEmpty().map { it.name }
             if (states.size > 1) {
-                val automatic = if (scene?.manifest?.stateSwitch?.clock != null) "By time of day" else "Tilt to switch"
+                val byClock = scene?.manifest?.stateSwitch?.clock != null
+                val automatic = if (byClock) "By time of day" else "Tilt to switch"
+                val offered = if (byClock || settings.motion) listOf(SceneMode.AUTO to automatic) else emptyList()
                 SectionTitle("Scene state")
                 Choices(
-                    options = listOf(SceneMode.AUTO to automatic) + states.mapIndexed { index, name -> index to name },
-                    selected = settings.sceneMode.coerceAtMost(states.lastIndex),
+                    options = offered + states.mapIndexed { index, name -> index to name },
+                    selected = settings.sceneMode.coerceIn(if (offered.isEmpty()) 0 else SceneMode.AUTO, states.lastIndex),
                     onSelect = actions.setSceneMode,
                 )
             }
-            SectionTitle("Frame rate")
-            Choices(listOf(30 to "30 fps", 60 to "60 fps"), settings.frameRate, actions.setFrameRate)
-            Text(
-                text = "60 fps uses more battery.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
+            SectionTitle("When idle")
+            Choices(
+                listOf(IdleMode.STILL to "Still", IdleMode.CALM to "Calm", IdleMode.LIVELY to "Lively"),
+                settings.idle,
+                actions.setIdle,
             )
-            scene?.manifest?.music?.let { music ->
+            Hint(
+                when (settings.idle) {
+                    IdleMode.STILL -> "The picture holds still until something happens. Uses the least battery."
+                    IdleMode.LIVELY -> "The assistant makes a silent random move every so often."
+                    else -> "The assistant stands and breathes."
+                },
+            )
+            SectionTitle("Interaction")
+            SwitchRow("Touch reactions", "Tap the assistant, or shake the device, to get a response", settings.touch, actions.setTouch)
+            SwitchRow(
+                "Greetings", "React when you come back, stay a while or leave the home screen open",
+                settings.greetings, actions.setGreetings,
+            )
+            SwitchRow("Device motion", "Sway the view and switch scenes as you tilt the device", settings.motion, actions.setMotion)
+            SectionTitle("Sound")
+            SwitchRow("Voice lines", "Follow the media volume, even in silent mode", settings.voice, actions.setVoice)
+            val music = scene?.manifest?.music
+            if (music == null) {
+                Hint("This scene has no music of its own.")
+            } else {
                 SwitchRow("Music", "${music.name}. Stays quiet while other apps play audio", settings.music, actions.setMusic)
                 if (settings.music) VolumeRow("Music volume", settings.musicVolume, actions.setMusicVolume)
             }
-            SwitchRow("Voice lines", "Play when you tap the assistant", settings.voice, actions.setVoice)
-            SwitchRow("Camera sway", "Move the view as you tilt the device", settings.cameraSway, actions.setCameraSway)
+            SectionTitle("Battery and picture")
+            Choices(
+                listOf(Detail.LIGHT to "Light", Detail.BALANCED to "Balanced", Detail.FULL to "Sharp"),
+                settings.detail,
+                actions.setDetail,
+            )
+            Hint("Sharp draws every pixel and warms the device the most.")
+            Choices(listOf(30 to "30 fps", 60 to "60 fps"), settings.frameRate, actions.setFrameRate)
+            Hint("60 fps uses more battery.")
             SwitchRow("Breeze", "Stir hair and clothes while the assistant stands still", settings.breeze, actions.setBreeze)
         }
     }
@@ -161,6 +193,14 @@ fun LibrarySheet(
 }
 
 internal fun List<LibraryItem>.chosen(id: String?) = firstOrNull { it.manifest.id == id } ?: firstOrNull()
+
+@Composable
+private fun Hint(text: String) = Text(
+    text = text,
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
+)
 
 @Composable
 private fun SectionTitle(text: String) = Text(

@@ -50,14 +50,18 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.grwallpaper.packs.CharacterPosition
 import dev.grwallpaper.packs.CharacterPositions
 import dev.grwallpaper.packs.PackLibrary
+import dev.grwallpaper.packs.PackTrigger
 import dev.grwallpaper.packs.PackType
 import dev.grwallpaper.render.GrSurfaceView
+import dev.grwallpaper.wallpaper.Detail
 import dev.grwallpaper.wallpaper.GrWallpaperService
 import dev.grwallpaper.wallpaper.GyroTilt
+import dev.grwallpaper.wallpaper.IdleMode
 import dev.grwallpaper.wallpaper.PackSession
 import dev.grwallpaper.wallpaper.ReactionController
 import dev.grwallpaper.wallpaper.SceneMusic
 import dev.grwallpaper.wallpaper.SceneStateController
+import dev.grwallpaper.wallpaper.ShakeSensor
 import dev.grwallpaper.wallpaper.WallpaperSettings
 import dev.grwallpaper.wallpaper.WallpaperSettingsStore
 import kotlinx.coroutines.delay
@@ -86,6 +90,7 @@ fun PreviewScreen() {
     var portrait by remember { mutableStateOf(true) }
     var positions by remember { mutableStateOf<Map<String, CharacterPositions>?>(null) }
     val reactions = remember { ReactionController(context, renderer) { subtitle = it.text } }
+    val shake = remember { ShakeSensor(context) { reactions.respond(PackTrigger.SHAKE) } }
     val music = remember { SceneMusic(context) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { sources ->
         scope.launch {
@@ -94,8 +99,16 @@ fun PreviewScreen() {
         }
     }
 
+    var greeted by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(store) {
-        renderer.onModelReady = { loading -= it.type }
+        renderer.onModelReady = {
+            loading -= it.type
+            if (it.type == PackType.CHARACTER) {
+                if (greeted != null && greeted != it.id) reactions.respond(PackTrigger.SELECT)
+                greeted = it.id
+            }
+        }
         val session = PackSession(packs, renderer, states, reactions, music) { type, pack ->
             if (pack == null) loading -= type else loading[type] = Unit
         }
@@ -107,9 +120,19 @@ fun PreviewScreen() {
         }
     }
 
-    LaunchedEffect(settings.sceneMode) { states.setMode(settings.sceneMode) }
+    LaunchedEffect(settings.sceneMode, settings.motion) {
+        states.tiltEnabled = settings.motion
+        states.setMode(settings.sceneMode)
+    }
 
-    LaunchedEffect(settings.voice) { reactions.voiceEnabled = settings.voice }
+    LaunchedEffect(settings.voice, settings.touch, settings.idle) {
+        reactions.voiceEnabled = settings.voice
+        reactions.touchEnabled = settings.touch
+        reactions.lively = settings.idle == IdleMode.LIVELY
+        renderer.still = settings.idle == IdleMode.STILL
+    }
+
+    LaunchedEffect(settings.detail) { renderer.resolutionScale = Detail.scaleOf(settings.detail) }
 
     LaunchedEffect(settings.music, settings.musicVolume) { music.configure(settings) }
 
@@ -136,6 +159,7 @@ fun PreviewScreen() {
         surface.loop.resume()
         states.start()
         music.start()
+        reactions.start()
         onPauseOrDispose {
             music.stop()
             states.stop()
@@ -144,9 +168,13 @@ fun PreviewScreen() {
         }
     }
 
-    LifecycleResumeEffect(settings.cameraSway) {
-        if (settings.cameraSway) gyro.start()
-        onPauseOrDispose { gyro.stop() }
+    LifecycleResumeEffect(settings.motion, settings.touch) {
+        gyro.listen(settings.motion)
+        shake.listen(settings.motion && settings.touch)
+        onPauseOrDispose {
+            gyro.listen(false)
+            shake.listen(false)
+        }
     }
 
     val items = library.items
@@ -231,7 +259,11 @@ fun PreviewScreen() {
                 setSceneMode = { scope.launch { store.setSceneMode(it) } },
                 setFrameRate = { scope.launch { store.setFrameRate(it) } },
                 setVoice = { scope.launch { store.setVoice(it) } },
-                setCameraSway = { scope.launch { store.setCameraSway(it) } },
+                setMotion = { scope.launch { store.setMotion(it) } },
+                setTouch = { scope.launch { store.setTouch(it) } },
+                setGreetings = { scope.launch { store.setGreetings(it) } },
+                setIdle = { scope.launch { store.setIdle(it) } },
+                setDetail = { scope.launch { store.setDetail(it) } },
                 setBreeze = { scope.launch { store.setBreeze(it) } },
                 setMusic = { scope.launch { store.setMusic(it) } },
                 setMusicVolume = { scope.launch { store.setMusicVolume(it) } },

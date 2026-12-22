@@ -9,6 +9,7 @@ import android.service.wallpaper.WallpaperService
 import android.view.SurfaceHolder
 import dev.grwallpaper.packs.LoadedPack
 import dev.grwallpaper.packs.PackLibrary
+import dev.grwallpaper.packs.PackTrigger
 import dev.grwallpaper.packs.PackType
 import dev.grwallpaper.render.RenderLoop
 import kotlin.math.min
@@ -37,6 +38,9 @@ class GrWallpaperService : WallpaperService() {
             loop?.renderer?.setSceneState(index, immediately)
         }
 
+        private val shake = ShakeSensor(this@GrWallpaperService) { if (reactions?.respond(PackTrigger.SHAKE) == true) greeter?.touched() }
+        private var greeter: Greeter? = null
+        private var visible = false
         private val music = SceneMusic(this@GrWallpaperService)
         private var loop: RenderLoop? = null
         private var reactions: ReactionController? = null
@@ -51,6 +55,7 @@ class GrWallpaperService : WallpaperService() {
             val loop = RenderLoop(this@GrWallpaperService).also { loop = it }
             loop.attachTo(surfaceHolder)
             val reactions = ReactionController(this@GrWallpaperService, loop.renderer).also { reactions = it }
+            greeter = Greeter(this@GrWallpaperService, reactions)
             val store = WallpaperSettingsStore(this@GrWallpaperService)
             scope.launch {
                 store.settings.collect {
@@ -72,15 +77,18 @@ class GrWallpaperService : WallpaperService() {
 
         override fun onVisibilityChanged(visible: Boolean) {
             val loop = loop ?: return
+            this.visible = visible
             if (visible) {
                 applySettings()
-                if (settings.cameraSway) gyro.start()
                 states.start()
                 loop.resume()
                 music.start()
+                reactions?.start()
+                greeter?.start()
             } else {
                 loop.pause()
-                gyro.stop()
+                updateSensors()
+                greeter?.stop()
                 states.stop()
                 reactions?.stop()
                 music.stop()
@@ -95,7 +103,10 @@ class GrWallpaperService : WallpaperService() {
             extras: Bundle?,
             resultRequested: Boolean,
         ): Bundle? {
-            if (action == WallpaperManager.COMMAND_TAP) reactions?.tap(x.toFloat(), y.toFloat())
+            if (action == WallpaperManager.COMMAND_TAP) {
+                greeter?.touched()
+                reactions?.tap(x.toFloat(), y.toFloat())
+            }
             return super.onCommand(action, x, y, z, extras, resultRequested)
         }
 
@@ -115,7 +126,10 @@ class GrWallpaperService : WallpaperService() {
 
         override fun onDestroy() {
             scope.cancel()
-            gyro.stop()
+            visible = false
+            updateSensors()
+            greeter?.stop()
+            greeter = null
             states.stop()
             reactions?.stop()
             reactions = null
@@ -129,11 +143,22 @@ class GrWallpaperService : WallpaperService() {
             val loop = loop ?: return
             loop.frameRate = if (power.isPowerSaveMode) min(settings.frameRate, SAVER_FRAME_RATE) else settings.frameRate
             states.setMode(settings.sceneMode)
+            states.tiltEnabled = settings.motion
+            loop.renderer.resolutionScale = Detail.scaleOf(settings.detail)
+            loop.renderer.still = settings.idle == IdleMode.STILL
             loop.renderer.breeze = settings.breeze
             loop.renderer.characterPositions = settings.characterPositions
             reactions?.voiceEnabled = settings.voice
+            reactions?.touchEnabled = settings.touch
+            reactions?.lively = settings.idle == IdleMode.LIVELY
+            greeter?.enabled = settings.greetings
             music.configure(settings)
-            if (!settings.cameraSway) gyro.stop()
+            updateSensors()
+        }
+
+        private fun updateSensors() {
+            gyro.listen(visible && settings.motion)
+            shake.listen(visible && settings.motion && settings.touch)
         }
 
         private fun updateTilt() {

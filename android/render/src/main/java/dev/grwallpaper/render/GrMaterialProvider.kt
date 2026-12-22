@@ -60,6 +60,7 @@ internal class GrMaterialProvider(
             name == "sky" -> configureSky(instance, key)
             name == "water" -> configureWater(instance, parsed)
             name == "outline" -> configureOutline(instance, parsed)
+            name == "prop" || name == "spectral" -> configureProp(instance, parsed, name == "spectral")
             name.startsWith("effect") -> configureEffect(instance, parsed, key)
             name == "sparkle" -> configureSparkle(instance, parsed)
             name.startsWith("toon") -> configureToon(instance, parsed, key)
@@ -101,6 +102,7 @@ internal class GrMaterialProvider(
     }
 
     private fun baseMaterialName(key: MaterialKey, extras: MaterialExtras): String = when {
+        extras.isProp -> if (extras.shader == "XEffect/Effect") "spectral" else "prop"
         extras.shader == "XSkybox/XAtmosphere" -> "sky"
         extras.shader.startsWith("XWater/") -> "water"
         extras.shader == "XCharacter/Outline" -> "outline"
@@ -181,6 +183,12 @@ internal class GrMaterialProvider(
         EFFECT_MATRICES.forEach { instance.setMatrix(it, IDENTITY) }
         EFFECT_MAPS.forEach { instance.setParameter(it, white, sampler) }
         created += EffectSurface(instance, extras, key)
+    }
+
+    private fun configureProp(instance: MaterialInstance, extras: MaterialExtras, spectral: Boolean) {
+        instance.setMatrix("baseColorUvMatrix", IDENTITY)
+        instance.setParameter("baseColorMap", white, sampler)
+        created += if (spectral) SpectralSurface(instance, extras) else PropSurface(instance, extras)
     }
 
     private fun configureOutline(instance: MaterialInstance, extras: MaterialExtras) {
