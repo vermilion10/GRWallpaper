@@ -10,6 +10,7 @@ import sys
 
 import numpy as np
 import UnityPy
+from PIL import Image
 from UnityPy.helpers.MeshHelper import MeshHandler
 
 import effects
@@ -70,6 +71,15 @@ def srgb_to_linear(value):
 
 def linear_color(color):
     return [srgb_to_linear(color.r), srgb_to_linear(color.g), srgb_to_linear(color.b), color.a]
+
+
+def normal_image(image):
+    pixels = np.asarray(image.convert("RGBA"), dtype=np.float32) / 255
+    x = pixels[..., 0] * pixels[..., 3] * 2 - 1
+    y = pixels[..., 1] * 2 - 1
+    z = np.sqrt(1 - np.minimum(x * x + y * y, 1))
+    encoded = (np.stack([x, y, z], axis=-1) * 0.5 + 0.5) * 255
+    return Image.fromarray(np.rint(encoded).astype(np.uint8), "RGB")
 
 
 class GltfBuilder:
@@ -171,14 +181,14 @@ class SceneExporter:
                 continue
         return result
 
-    def export_texture(self, pointer):
+    def export_texture(self, pointer, normal=False):
         if not pointer:
             return None
         try:
             reader = pointer.deref()
         except Exception:
             return None
-        key = key_of(reader)
+        key = (key_of(reader), normal)
         if key in self.texture_cache:
             return self.texture_cache[key]
         texture = reader.read()
@@ -186,11 +196,13 @@ class SceneExporter:
             self.texture_cache[key] = None
             return None
         safe = re.sub(r"[^A-Za-z0-9_.-]", "_", texture.m_Name) or "texture"
-        file_name = f"textures/{safe}_{abs(reader.path_id) % 100000000}.png"
+        suffix = "_normal" if normal else ""
+        file_name = f"textures/{safe}_{abs(reader.path_id) % 100000000}{suffix}.png"
         target = self.out_dir / file_name
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
-            texture.image.save(target)
+            image = normal_image(texture.image) if normal else texture.image
+            image.save(target)
         except Exception as error:
             print(f"texture {texture.m_Name}: {error}", file=sys.stderr)
             self.texture_cache[key] = None
@@ -205,11 +217,11 @@ class SceneExporter:
     def export_reflection(self, pointer):
         return None
 
-    def texture_info(self, envs, name, extra=None):
+    def texture_info(self, envs, name, extra=None, normal=False):
         entry = envs.get(name)
         if entry is None:
             return None
-        exported = self.export_texture(entry.m_Texture)
+        exported = self.export_texture(entry.m_Texture, normal)
         if exported is None:
             return None
         info = {"index": exported[0]}
@@ -260,7 +272,7 @@ class SceneExporter:
         base = self.texture_info(envs, "_MainTex") or self.texture_info(envs, "_BaseMap")
         if base:
             gltf_material["pbrMetallicRoughness"]["baseColorTexture"] = base
-        normal = self.texture_info(envs, "_BumpMap")
+        normal = self.texture_info(envs, "_BumpMap", normal=True)
         if normal:
             gltf_material["normalTexture"] = normal
         if "_ALPHATEST_ON" in keywords:
