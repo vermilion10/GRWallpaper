@@ -65,17 +65,31 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
         } else {
             repeat(3) { gravityLocal[it] = -GRAVITY * rigid[it * 3 + 1] / scale[it] }
         }
+        if (source.state == null) warmUp()
+    }
+
+    fun settle(state: Int) {
+        if (source.state == null) return
+        particles.clear()
+        if (source.state == state) warmUp()
+    }
+
+    fun advance(seconds: Float, state: Int) {
+        advance(seconds, source.state == null || source.state == state)
+    }
+
+    private fun warmUp() {
         val warmUp = min(life.longest, MAX_WARM_UP)
         var remaining = warmUp / max(source.speed, 0.01f)
         while (remaining > 0f) {
-            advance(WARM_UP_STEP)
+            advance(WARM_UP_STEP, true)
             remaining -= WARM_UP_STEP
         }
     }
 
-    fun advance(seconds: Float) {
+    private fun advance(seconds: Float, emitting: Boolean) {
         val step = seconds * source.speed
-        emit(step)
+        if (emitting) emit(step)
         var index = 0
         while (index < particles.size) {
             val particle = particles[index]

@@ -11,6 +11,7 @@ data class PackEmitter(
     val material: String,
     val matrix: List<Float>,
     val duration: Float,
+    val state: Int? = null,
     val speed: Float = 1f,
     val worldSpace: Boolean = false,
     val scaling: Int = 0,

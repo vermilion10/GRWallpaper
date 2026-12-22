@@ -57,6 +57,16 @@ def fog(info):
     }
 
 
+def snow(info):
+    settings = info.get("Snow", {})
+    return {
+        "intensity": settings.get("Intensity", 0.0) if settings.get("Enabled") else 0.0,
+        "color": rgba(settings.get("Color", dict.fromkeys("rgba", 1.0))),
+        "maskIntensity": settings.get("MaskIntensity", 0.0),
+        "specularIntensity": settings.get("SpecularIntensity", 0.0),
+    }
+
+
 def lighting(info, azimuth_reference):
     pitch = math.radians(info["XGlobalXCharacterLightDir"])
     yaw = math.radians(info["XGlobalCharacterLightDir"])

@@ -121,6 +121,14 @@ data class PackStateSwitch(
 )
 
 @Serializable
+data class PackSnow(
+    val intensity: Float = 0f,
+    val color: List<Float> = WHITE,
+    val maskIntensity: Float = 0f,
+    val specularIntensity: Float = 0f,
+)
+
+@Serializable
 data class PackStateSettings(
     val direction: List<Float> = listOf(0f, 1f, 0f),
     val color: List<Float> = WHITE,
@@ -137,6 +145,7 @@ data class PackStateSettings(
     val lutRate: Float = 1f,
     val character: PackCharacterLight = PackCharacterLight(),
     val fog: PackFog = PackFog(),
+    val snow: PackSnow = PackSnow(),
     val environment: PackEnvironment? = null,
     val sky: PackSky = PackSky(),
 )

@@ -71,9 +71,12 @@ abstract class CompileMaterials @Inject constructor(private val exec: ExecOperat
 val opaque = "blending : opaque,"
 val layered = "blending : custom, blendFunction : { srcRGB : one, srcA : srcAlpha, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },"
 
-val unbloomed = "blending : custom, blendFunction : { srcRGB : one, srcA : zero, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },"
+val layeredQuiet = "blending : custom, blendFunction : { srcRGB : one, srcA : zero, dstRGB : oneMinusSrcAlpha, dstA : one },"
 val alphaBlend = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : srcAlpha, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },"
 val additive = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : srcAlpha, dstRGB : one, dstA : one },"
+
+val alphaBlendQuiet = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : zero, dstRGB : oneMinusSrcAlpha, dstA : one },"
+val additiveQuiet = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : zero, dstRGB : one, dstA : one },"
 
 val compileMaterials = tasks.register<CompileMaterials>("compileMaterials") {
     compiler.from(matc)
@@ -83,15 +86,20 @@ val compileMaterials = tasks.register<CompileMaterials>("compileMaterials") {
             "scene_opaque" to "scene.mat|BLENDING=$opaque|CUTOUT=;",
             "scene_masked" to "scene.mat|BLENDING=$opaque|CUTOUT=if (base.a < materialParams.cutoff) discard;",
             "scene_blend" to "scene.mat|BLENDING=$layered|CUTOUT=;",
+            "scene_blend_quiet" to "scene.mat|BLENDING=$layeredQuiet|CUTOUT=;",
             "toon_opaque" to "toon.mat|BLENDING=$opaque|DETAILED=0|ATTRIBUTES=uv0, tangents",
-            "toon_blend" to "toon.mat|BLENDING=$unbloomed|DETAILED=0|ATTRIBUTES=uv0, tangents",
+            "toon_blend" to "toon.mat|BLENDING=$layered|DETAILED=0|ATTRIBUTES=uv0, tangents",
+            "toon_blend_quiet" to "toon.mat|BLENDING=$layeredQuiet|DETAILED=0|ATTRIBUTES=uv0, tangents",
             "toon_detailed_opaque" to "toon.mat|BLENDING=$opaque|DETAILED=1|ATTRIBUTES=uv0, uv1, tangents, color",
-            "toon_detailed_blend" to "toon.mat|BLENDING=$unbloomed|DETAILED=1|ATTRIBUTES=uv0, uv1, tangents, color",
+            "toon_detailed_blend" to "toon.mat|BLENDING=$layered|DETAILED=1|ATTRIBUTES=uv0, uv1, tangents, color",
+            "toon_detailed_blend_quiet" to "toon.mat|BLENDING=$layeredQuiet|DETAILED=1|ATTRIBUTES=uv0, uv1, tangents, color",
             "sparkle" to "sparkle.mat|BLENDING=$alphaBlend",
             "effect_blend" to "effect.mat|BLENDING=$alphaBlend",
+            "effect_blend_quiet" to "effect.mat|BLENDING=$alphaBlendQuiet",
             "effect_add" to "effect.mat|BLENDING=$additive",
+            "effect_add_quiet" to "effect.mat|BLENDING=$additiveQuiet",
             "outline" to "outline.mat",
-            "water" to "water.mat|BLENDING=$layered",
+            "water" to "water.mat|BLENDING=$layeredQuiet",
             "sky" to "sky.mat",
             "highlights" to "highlights.mat",
             "composite" to "composite.mat",

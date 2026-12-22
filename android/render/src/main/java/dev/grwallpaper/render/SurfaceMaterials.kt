@@ -29,6 +29,18 @@ internal class SceneSurface(
         instance.setVector("dynamicAmbient", look.dynamicAmbient)
         instance.setVector("shadowColor", look.shadowColor, look.shadowStrength)
         instance.setFog(look)
+        if (extras.snowy) {
+            val smoothness = extras.float("_SnowSmoothness", 1f)
+            val softness = max(smoothness * smoothness, 0.001f)
+            instance.setParameter(
+                "snow",
+                extras.float("_SnowIntensity") * look.snow * (softness + 1f),
+                look.snowMask,
+                1f / softness,
+                look.snowSpecular,
+            )
+            instance.setVector("snowColor", look.snowColor)
+        }
         val reflection = extras.linearColor("_CubemapColor", ONE, look.blend)
         instance.setVector(
             "reflectionTint",
@@ -48,6 +60,7 @@ internal class SceneSurface(
         if (extras.hasState("_Color")) {
             instance.setVector("tint", extras.linearColor("_Color", ONE, blend), extras.alpha("_Color", blend))
         }
+        if (extras.hasState("_Cutoff")) instance.setParameter("cutoff", extras.float("_Cutoff", 0.5f, blend))
         val emission = extras.linearColor("_EmissionColor", ZERO, blend)
         val emissionStrength = extras.float("_EmissionIntensity", 0f, blend)
         instance.setVector(

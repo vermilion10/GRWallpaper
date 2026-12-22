@@ -16,6 +16,7 @@ import zipfile
 import numpy as np
 from PIL import Image
 
+from turntable import SWITCH_ANIMATIONS, TURNTABLES, sample
 from water import MIRROR_KEYWORD, RIPPLE_SLOTS, WATER_COLORS, WATER_FLOATS, describe_water, is_water, ripple_image
 
 FORMAT_VERSION = 2
@@ -34,6 +35,7 @@ STATE_PROPERTIES = {
     "_CubemapColor",
     "_Wind_WindFrequency",
     "_Wind_BlendScalar",
+    "_Cutoff",
 }
 EFFECT_STATE_PROPERTIES = {
     "_MainTexColor",
@@ -51,6 +53,7 @@ UNSUPPORTED_SHADERS = ("XSkybox/XSun", "XSkybox/XMoon")
 EFFECT_SHADER = "XEffect/Effect"
 EFFECT_SLOTS = {"_FlowTex": "normalTexture", "_MaskTex": "metallicRoughnessTexture", "_SecondTex": "emissiveTexture", "_DissolutionTex": "occlusionTexture"}
 EFFECT_FLOATS = (
+    "_ColorMask",
     "IF_MainTexFlowMap",
     "IF_MaskFlowMapKeyword",
     "IF_DissolutionFlowMap",
@@ -93,8 +96,12 @@ SCENE_FLOATS = {
     "_Wind_WindFrequency": 0.0,
     "_Wind_BlendScalar": 0.0,
     "_Wind_DistortScalar": 0.0,
+    "_ColorMask": 15.0,
+    "_SnowIntensity": 0.0,
+    "_SnowSmoothness": 1.0,
 }
-SCENE_COLORS = ("_EmissionColor", "_SpecularColor", "_CubemapColor", "_BloomModColor", "_Wind_Dir")
+SNOW_KEYWORDS = {"_XSNOW_MASK", "_XSNOW_NOISE"}
+SCENE_COLORS = ("_SnowMaskST", "_SnowWorldUvOffset", "_EmissionColor", "_SpecularColor", "_CubemapColor", "_BloomModColor", "_Wind_Dir")
 INDEX_TYPES = {5121: "<u1", 5123: "<u2", 5125: "<u4"}
 CHANNEL_KEYWORDS = {"_MUTLI_CHANEL_SKIN", "_MUTLI_CHANEL_SHADOW_COLOR"}
 DETAIL_TEXTURES = ("_PBRMask", "_DetailMap")
@@ -146,6 +153,7 @@ class PackBuilder:
         self.baked = bytearray()
         self.wind = []
         self.emitters = []
+        self.turntable = {}
         self.shadowmasks = {}
         self.world = {}
         self.parents = {child: i for i, node in enumerate(self.doc["nodes"]) for child in node.get("children", [])}
@@ -324,6 +332,45 @@ class PackBuilder:
         world = self.world_matrix(index)
         return (positions @ world[:3, :3].T + world[:3, 3])[self.read_indices(primitive["indices"])].reshape(-1, 3, 3)
 
+    def assign_snow(self, states):
+        masks = [state.get("snow", {}).pop("mask", None) for state in states]
+        mask = next((m for m in masks if m is not None), None)
+        for material in self.doc["materials"]:
+            if mask is not None and SNOW_KEYWORDS & set(material.get("extras", {}).get("keywords", [])):
+                material["emissiveTexture"] = {"index": mask}
+                material["emissiveFactor"] = [1, 1, 1]
+                material["extras"]["snow"] = True
+
+    def ancestor_in(self, index, names):
+        while index is not None:
+            name = self.doc["nodes"][index].get("name")
+            if name in names:
+                return name
+            index = self.parents.get(index)
+        return None
+
+    def add_turntable(self, nodes, members):
+        roots = [i for i in range(len(nodes)) if not any(i in children for children in members.values())]
+        pivots = {}
+        for name, children in members.items():
+            pivots[name] = len(nodes)
+            roots.append(len(nodes))
+            nodes.append({"name": name, "children": children})
+        self.doc["animations"] = []
+        for turn, animation in enumerate(SWITCH_ANIMATIONS if pivots else ()):
+            samplers = []
+            channels = []
+            for name, pivot in pivots.items():
+                seconds, rotations = sample(self.turntable["pivots"][name], turn)
+                times = self.append_floats(seconds[:, None])
+                self.doc["accessors"][times].update(min=[float(seconds[0])], max=[float(seconds[-1])])
+                channels.append({"sampler": len(samplers), "target": {"node": pivot, "path": "rotation"}})
+                samplers.append({"input": times, "output": self.append_floats(rotations), "interpolation": "LINEAR"})
+            self.doc["animations"].append({"name": animation, "samplers": samplers, "channels": channels})
+        if not pivots:
+            del self.doc["animations"]
+        return roots
+
     def flatten_scene(self):
         sets = self.doc["scenes"][0].pop("extras", {}).get("lightmapSets", [])
         if len(sets) > MAX_LIGHTMAP_SETS:
@@ -332,6 +379,7 @@ class PackBuilder:
         materials = {}
         nodes = []
         meshes = []
+        members = {}
         unsupported = 0
         for index, node in enumerate(self.doc["nodes"]):
             extras = node.get("extras", {})
@@ -347,11 +395,14 @@ class PackBuilder:
                 continue
             entries = {e["set"]: e for e in extras.get("lightmaps", []) if e["set"] < len(sets)}
             mesh = self.bake_mesh(index, mesh, sets, entries, extras, materials)
+            pivot = self.ancestor_in(index, self.turntable.get("pivots", {}))
+            if pivot is not None:
+                members.setdefault(pivot, []).append(len(nodes))
             nodes.append({"mesh": len(meshes), "matrix": self.world_matrix(index).T.flatten().tolist()})
             meshes.append(mesh)
         self.doc["nodes"] = nodes
         self.doc["meshes"] = meshes
-        self.doc["scenes"][0]["nodes"] = list(range(len(nodes)))
+        self.doc["scenes"][0]["nodes"] = self.add_turntable(nodes, members)
         self.quantize_wind()
         for material in self.doc["materials"]:
             extras = material.setdefault("extras", {})
@@ -402,6 +453,8 @@ class PackBuilder:
     def material_for(self, source, lightmap, extras, materials):
         is_effect = self.doc["materials"][source]["extras"].get("shader") == EFFECT_SHADER
         allowed = EFFECT_STATE_PROPERTIES if is_effect else STATE_PROPERTIES
+        if is_water(self.doc["materials"][source]):
+            allowed = {*WATER_FLOATS, *WATER_COLORS}
         states = {k: v for k, v in extras.get("stateValues", {}).items() if k in allowed}
         scroll = {}
         if is_effect:
@@ -419,7 +472,13 @@ class PackBuilder:
         material = self.material_for(emitter["material"], None, extras, materials)
         mirror = np.diag([-1.0, 1.0, 1.0, 1.0])
         emitter["material"] = self.doc["materials"][material]["name"]
-        emitter["matrix"] = [round(v, 6) for v in (mirror @ self.world_matrix(index) @ mirror).T.flatten().tolist()]
+        world = self.world_matrix(index)
+        state = self.turntable.get("states", {}).get(self.ancestor_in(index, self.turntable.get("states", {})))
+        if state is not None:
+            emitter["state"] = state
+        if state == 1 and self.ancestor_in(index, self.turntable["pivots"]):
+            world = np.diag([-1.0, 1.0, -1.0, 1.0]) @ world
+        emitter["matrix"] = [round(v, 6) for v in (mirror @ world @ mirror).T.flatten().tolist()]
         self.emitters.append(emitter)
         corners = np.array([[0, HIDDEN_HEIGHT, 0], [0.01, HIDDEN_HEIGHT, 0], [0, HIDDEN_HEIGHT, 0.01]], dtype=np.float64)
         attributes = {
@@ -482,7 +541,7 @@ class PackBuilder:
                 "bufferView": len(self.doc["bufferViews"]) - 1,
                 "componentType": 5126,
                 "count": len(values),
-                "type": f"VEC{values.shape[1]}",
+                "type": f"VEC{values.shape[1]}" if values.shape[1] > 1 else "SCALAR",
             }
         )
         return len(self.doc["accessors"]) - 1
@@ -733,6 +792,9 @@ def build_scene(args):
         staging = pathlib.Path(temp)
         builder = PackBuilder(args.export, staging, gltfpack_command(args.gltfpack), args.compress_textures)
         builder.assign_material_textures()
+        turntable = TURNTABLES.get(str(args.scene_id), {})
+        builder.turntable = turntable
+        builder.assign_snow(builder.doc["scenes"][0].get("extras", {}).get("states", []))
         builder.separate_color_and_data()
         scene = builder.doc["scenes"][0].get("extras", {})
         settings = scene.get("states", [])[:MAX_STATES]
@@ -743,7 +805,7 @@ def build_scene(args):
         set_count = builder.flatten_scene()
         model = builder.pack_model(SCENE_GEOMETRY_FLAGS, ["-tu", "normal,attrib"])
         thumb = builder.thumbnail(args.thumb)
-        names = meta["states"] or [meta["name"]]
+        names = meta["states"] or turntable.get("names") or [meta["name"]]
         music = pack_music(args, staging)
         states = []
         for index in range(max(set_count, len(settings), 1)):
@@ -758,6 +820,9 @@ def build_scene(args):
                 if environment:
                     environment["image"] = builder.copy_image(environment["image"], environment["image"])
             states.append(state)
+        switch = state_switch(args.tables, args.scene_id) if len(states) > 1 else None
+        if switch and "blendSeconds" in turntable:
+            switch["blendSeconds"] = turntable["blendSeconds"]
         if post and post.get("lut"):
             post["lut"] = builder.copy_image(post["lut"], "lut.png")
         manifest = {
@@ -771,7 +836,7 @@ def build_scene(args):
             "camera": camera,
             "stage": json.loads(pathlib.Path(args.stage).read_text(encoding="utf-8")),
             "states": states,
-            "stateSwitch": state_switch(args.tables, args.scene_id) if len(states) > 1 else None,
+            "stateSwitch": switch,
             "lightmaps": {**RGBM, "count": set_count},
             "skyFromWorld": dome,
             "postProcess": post,

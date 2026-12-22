@@ -45,6 +45,11 @@ material {
     { type : float3, name : heightFogRange },
     { type : float4, name : wind, precision : high },
     { type : float3, name : windDirection },
+    { type : float4, name : snow },
+    { type : float4, name : snowTransform },
+    { type : float2, name : snowWorldScale },
+    { type : float3, name : snowColor },
+    { type : sampler2d, name : emissiveMap },
     { type : sampler2d, name : baseColorMap },
     { type : sampler2d, name : normalMap },
     { type : sampler2d, name : metallicRoughnessMap },
@@ -101,6 +106,18 @@ fragment {
         return mix(color, materialParams.heightFogColor.rgb, low);
     }
 
+    vec3 coverWithSnow(vec3 color, vec3 n, vec3 v) {
+        highp vec2 position = getUserWorldPosition().xz * vec2(-1.0, 1.0);
+        highp vec2 at = vec2(getUV0().x, 1.0 - getUV0().y) * materialParams.snowTransform.xy + materialParams.snowTransform.zw;
+        at += position * materialParams.snowWorldScale;
+        float mask = pow(texture(materialParams_emissiveMap, vec2(at.x, 1.0 - at.y)).r, 0.4545) * materialParams.snow.y;
+        float cover = smoothstep(0.0, 1.0, (materialParams.snow.x * n.y - mask) * materialParams.snow.z);
+        float facing = max(dot(v, n), 0.0);
+        float shine = facing * facing * facing * facing * materialParams.snow.w * cover;
+        vec3 light = materialParams.lightColor * (max(dot(materialParams.lightDirection, n), 0.0) + shine);
+        return mix(color, (light + materialParams.ambient.rgb) * materialParams.snowColor, cover);
+    }
+
     void material(inout MaterialInputs material) {
         highp vec2 uv = (materialParams.baseColorUvMatrix * vec3(getUV0(), 1.0)).xy;
         material.normal = texture(materialParams_normalMap, uv).xyz * 2.0 - 1.0;
@@ -146,6 +163,7 @@ fragment {
         color += reflectance * highlight * materialParams.lightColor * nol;
         color += reflectance * sampleEnvironment(reflect(-v, n), roughness) * materialParams.reflectionTint * occlusion;
         color = mix(color * materialParams.shadowColor.rgb, color, shadow);
+        if (materialParams.snow.x > 0.0) color = coverWithSnow(color, n, v);
         color += base.rgb * materialParams.emission.rgb * mask.a;
         color *= materialParams.bloomTint;
         color = applyFog(max(color, vec3(0.0)));

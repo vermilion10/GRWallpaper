@@ -60,9 +60,22 @@ internal class PackModel(
 
     fun project(camera: StageCamera) = surfaces.forEach { it.project(camera) }
 
-    fun animate(seconds: Float, camera: ParticleCamera) {
+    val turns = manifest.type == PackType.SCENE && asset.instance.animator.animationCount > 1
+
+    fun turn(blend: StateBlend) {
+        if (!turns) return
+        val animator = asset.instance.animator
+        val index = animations.indexOf(if (blend.turning) "switch${1 - blend.target}" else "switch${blend.target}")
+        if (index < 0) return
+        val time = if (blend.turning) blend.elapsed else 0f
+        animator.applyAnimation(index, minOf(time, animator.getAnimationDuration(index)))
+    }
+
+    fun settle(state: Int) = batches.forEach { it.settle(state) }
+
+    fun animate(seconds: Float, state: Int, camera: ParticleCamera) {
         surfaces.forEach { it.animate(seconds) }
-        batches.forEach { if (effects[it.materialName]?.visible != false) it.update(seconds, camera) }
+        batches.forEach { if (effects[it.materialName]?.visible != false) it.update(seconds, state, camera) }
     }
 
     fun destroyTextures(engine: Engine) = (environments + listOfNotNull(lut)).forEach(engine::destroyTexture)

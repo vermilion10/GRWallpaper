@@ -65,7 +65,7 @@ internal class GrMaterialProvider(
             name.startsWith("toon") -> configureToon(instance, parsed, key)
             else -> configureScene(instance, parsed)
         }
-        if (name in TWO_SIDED && key.doubleSided) {
+        if (key.doubleSided && (name.startsWith("scene") || name.startsWith("toon"))) {
             instance.setDoubleSided(true)
             instance.setCullingMode(Material.CullingMode.NONE)
         }
@@ -94,7 +94,13 @@ internal class GrMaterialProvider(
         uvMap[1] = 2
     }
 
-    private fun materialName(key: MaterialKey, extras: MaterialExtras): String = when {
+    private fun materialName(key: MaterialKey, extras: MaterialExtras): String {
+        val name = baseMaterialName(key, extras)
+        val keepsGlow = extras.float("_ColorMask", ALL_CHANNELS) != ALL_CHANNELS
+        return if (keepsGlow && (name.endsWith("_blend") || name == "effect_add")) "${name}_quiet" else name
+    }
+
+    private fun baseMaterialName(key: MaterialKey, extras: MaterialExtras): String = when {
         extras.shader == "XSkybox/XAtmosphere" -> "sky"
         extras.shader.startsWith("XWater/") -> "water"
         extras.shader == "XCharacter/Outline" -> "outline"
@@ -123,6 +129,7 @@ internal class GrMaterialProvider(
             "occlusionMap",
             "clearCoatMap",
             "clearCoatRoughnessMap",
+            "emissiveMap",
         )
         val lightmaps = manifest?.lightmaps
         val environment = manifest?.states?.firstOrNull()?.settings?.environment
@@ -140,6 +147,10 @@ internal class GrMaterialProvider(
         instance.setVector("tint", ONE, -1f)
         instance.setVector("bloomTint", bloomTint(extras))
         instance.setParameter("wind", 0f, 0f, 0f, 0f)
+        instance.setParameter("snow", 0f, 0f, 0f, 0f)
+        instance.setVector4("snowTransform", extras.vector("_SnowMaskST", floatArrayOf(1f, 1f, 0f, 0f)))
+        val snowDrift = extras.vector("_SnowWorldUvOffset", FloatArray(4))
+        instance.setParameter("snowWorldScale", snowDrift[0], snowDrift[1])
         val wind = extras.vector("_Wind_Dir", ZERO)
         val direction = normalize(floatArrayOf(-wind[0], 0f, wind[2]))
         val scale = extras.windLimits?.get(1) ?: 1f
@@ -315,7 +326,7 @@ internal class GrMaterialProvider(
         val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
         val FULL = floatArrayOf(1f, 1f, 1f, 1f)
         val IDENTITY_TRANSFORM = List(16) { if (it % 5 == 0) 1f else 0f }
-        val TWO_SIDED = setOf("scene_opaque", "scene_masked", "scene_blend", "toon_opaque", "toon_blend", "toon_detailed_opaque", "toon_detailed_blend")
+        const val ALL_CHANNELS = 15f
         val EFFECT_MAPS = listOf("baseColorMap", "normalMap", "metallicRoughnessMap", "emissiveMap", "occlusionMap")
         val EFFECT_MATRICES = listOf(
             "baseColorUvMatrix",

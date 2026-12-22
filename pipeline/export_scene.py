@@ -578,6 +578,10 @@ class SceneExporter:
     def export_state(self, index, raw, data, reference):
         state = scene_state.lighting(raw["Info"], reference)
         state["fog"] = scene_state.fog(raw["Info"])
+        state["snow"] = scene_state.snow(raw["Info"])
+        if state["snow"]["intensity"] > 0:
+            mask = self.export_texture(data.Info.Snow.Mask)
+            state["snow"]["mask"] = mask[0] if mask else None
         environment = data.Info.XGlobalCubeMap
         if environment:
             image, info = scene_state.environment_atlas(environment.deref().read())

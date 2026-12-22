@@ -43,6 +43,7 @@ internal class MaterialExtras private constructor(source: JsonObject) {
         source.list("secondLightmapTransform").floats().takeIf { it.size == 4 } ?: identityTransform
     val windLimits = source.list("windLimits").floats().takeIf { it.size == 2 }
     val ramp = source.primitive("ramp")?.contentOrNull
+    val snowy = source.primitive("snow")?.booleanOrNull ?: false
     val facing = source.primitive("facing")?.contentOrNull
     val isDetailedCharacter = keywords.any { it in DETAIL_KEYWORDS }
     val waterPlane = water.list("plane").floats().takeIf { it.size == 4 }?.toFloatArray()

@@ -35,6 +35,11 @@ internal class SceneLook(private val first: PackStateSettings, private val secon
     val gradientBrightness = value { it.sky.brightness }
     val gradientContrast = value { it.sky.contrast }
 
+    val snow = value { it.snow.intensity }
+    val snowColor = color { it.snow.color }
+    val snowMask = value { it.snow.maskIntensity }
+    val snowSpecular = value { it.snow.specularIntensity }
+
     val characterDirection = direction { it.character.direction }
     val characterLight = multiply(
         color(first.character.intensity, second.character.intensity) { it.character.color },

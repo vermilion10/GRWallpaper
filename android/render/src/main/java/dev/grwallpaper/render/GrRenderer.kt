@@ -76,7 +76,10 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
 
     fun setSceneState(index: Int, immediately: Boolean = false) {
         stateBlend.switchTo(index, immediately || sceneModel == null)
-        if (immediately) updateLook()
+        if (immediately) {
+            updateLook()
+            sceneModel?.settle(stateBlend.target)
+        }
     }
 
     fun setTilt(horizontalDegrees: Float, verticalDegrees: Float, scenePanDegrees: Float) {
@@ -135,7 +138,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         lastFrameNanos = frameTimeNanos
         updateLoading()
         if (stateBlend.advance(delta)) updateLook()
-        sceneModel?.animate(delta, sceneLayer.particleCamera)
+        sceneModel?.animate(delta, stateBlend.target, sceneLayer.particleCamera)
         updateAnimation(delta)
         val target = swapChain ?: return
         if (renderer.beginFrame(target, frameTimeNanos)) {
@@ -196,7 +199,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
             sceneModel = model
             model.manifest.camera?.let(sceneLayer::setCamera)
             waterMirror.setSurfaces(model.water, model.manifest.camera ?: PackCamera())
-            stateBlend.configure(model.manifest.stateSwitch ?: PackStateSwitch())
+            stateBlend.configure(model.manifest.stateSwitch ?: PackStateSwitch(), model.turns)
             postProcessor.configure(model.manifest.postProcess ?: PackPostProcess(), model.lut)
         } else {
             characterModel?.let(::destroyModel)
@@ -209,6 +212,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         updateLook()
         placeCharacter()
         model.addTo(engine, sceneLayer.scene)
+        model.settle(stateBlend.target)
         onModelReady?.invoke(model.manifest)
     }
 
@@ -228,6 +232,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
     private fun updateLook() {
         val look = SceneLook.of(sceneModel?.manifest, stateBlend.value)
         sceneModel?.apply(look)
+        sceneModel?.turn(stateBlend)
         waterMirror.invalidate()
         characterModel?.apply(look)
         postProcessor.setLutRate(look.lutRate)

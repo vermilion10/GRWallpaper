@@ -13,6 +13,8 @@ internal class WaterSurface(
     private val broadOffset = FloatArray(4)
     private val fineOffset = FloatArray(4)
 
+    private var blend = 0f
+
     val mirrorPlane: FloatArray? = extras.waterPlane?.takeIf { extras.waterMirrors }
 
     init {
@@ -20,15 +22,37 @@ internal class WaterSurface(
         instance.setVector4("fineTransform", extras.transform("_BumpMap2"))
         val ripples = extras.vector("_BumpIntensity", floatArrayOf(1f, 1f, 0f, 1f))
         instance.setParameter("rippleStrength", ripples[0], ripples[1], ripples[3])
-        instance.setVector("shallowColor", extras.linearColor("_Color", ONE))
-        instance.setVector("deepColor", extras.linearColor("_DepthColor", ONE))
-        instance.setVector("grazingColor", extras.linearColor("_FresnelColor", ZERO))
-        val highlight = extras.linearColor("_SpecularColor", ONE)
-        val strength = extras.float("_SpecularIntensity")
+        instance.setVector4("depthArea", extras.waterDepthArea)
+        animate(0f)
+    }
+
+    fun showMirror(map: Texture, sampler: TextureSampler, mirrorFromWorld: FloatArray) {
+        instance.setParameter("mirrorMap", map, sampler)
+        instance.setParameter("mirrorFromWorld", MaterialInstance.FloatElement.MAT4, mirrorFromWorld, 0, 1)
+        instance.setParameter(
+            "mirror",
+            extras.float("_Mirror_Reflection", 0f, blend),
+            extras.float("_Mirror_NormalDistortionStrength", 0f, blend),
+        )
+    }
+
+    fun hideMirror(placeholder: Texture, sampler: TextureSampler) {
+        instance.setParameter("mirrorMap", placeholder, sampler)
+        instance.setParameter("mirror", 0f, 0f)
+    }
+
+    override fun apply(look: SceneLook) {
+        instance.setFog(look)
+        blend = look.blend
+        instance.setVector("shallowColor", extras.linearColor("_Color", ONE, blend))
+        instance.setVector("deepColor", extras.linearColor("_DepthColor", ONE, blend))
+        instance.setVector("grazingColor", extras.linearColor("_FresnelColor", ZERO, blend))
+        val highlight = extras.linearColor("_SpecularColor", ONE, blend)
+        val strength = extras.float("_SpecularIntensity", 0f, blend)
         instance.setVector("highlightColor", FloatArray(3) { highlight[it] * strength })
-        val light = extras.vector("_WaterLightDir", floatArrayOf(0f, 1f, 0f))
+        val light = extras.vector("_WaterLightDir", floatArrayOf(0f, 1f, 0f), blend)
         instance.setVector("lightDirection", normalize(floatArrayOf(-light[0], light[1], light[2])))
-        instance.setParameter("fresnel", extras.float("_BaseReflectFraction"), extras.float("_FresnelBase"))
+        instance.setParameter("fresnel", extras.float("_BaseReflectFraction"), extras.float("_FresnelBase", 0f, blend))
         val shallow = extras.float("_ShallowWaterHeight")
         val span = extras.float("_DeepWaterHeight", 1f) - shallow
         instance.setParameter(
@@ -38,24 +62,9 @@ internal class WaterSurface(
             extras.float("_DepthColorPower", 1f),
             extras.float("_TranslucentStrength", 1f),
         )
-        instance.setParameter("edgeRange", extras.float("_EdgeRange", 0.1f).coerceAtLeast(MIN_EDGE))
+        instance.setParameter("edgeRange", extras.float("_EdgeRange", 0.1f, blend).coerceAtLeast(MIN_EDGE))
         instance.setParameter("roughness", extras.float("_Roughness", 0.2f))
-        instance.setVector4("depthArea", extras.waterDepthArea)
-        animate(0f)
     }
-
-    fun showMirror(map: Texture, sampler: TextureSampler, mirrorFromWorld: FloatArray) {
-        instance.setParameter("mirrorMap", map, sampler)
-        instance.setParameter("mirrorFromWorld", MaterialInstance.FloatElement.MAT4, mirrorFromWorld, 0, 1)
-        instance.setParameter("mirror", extras.float("_Mirror_Reflection"), extras.float("_Mirror_NormalDistortionStrength"))
-    }
-
-    fun hideMirror(placeholder: Texture, sampler: TextureSampler) {
-        instance.setParameter("mirrorMap", placeholder, sampler)
-        instance.setParameter("mirror", 0f, 0f)
-    }
-
-    override fun apply(look: SceneLook) = instance.setFog(look)
 
     override fun animate(seconds: Float) {
         advance("broadOffset", broadOffset, broadSpeed, seconds)
