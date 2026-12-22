@@ -2,6 +2,7 @@ package dev.grwallpaper.render
 
 import android.opengl.Matrix
 import dev.grwallpaper.packs.PackCamera
+import kotlin.math.hypot
 import kotlin.math.tan
 
 internal class StageCamera {
@@ -16,6 +17,8 @@ internal class StageCamera {
     private var horizontalSway = 0f
     private var verticalSway = 0f
     private var aspect = 1f
+    private var width = 1
+    private var height = 1
 
     fun setLens(settings: PackCamera) {
         lens = settings
@@ -29,8 +32,21 @@ internal class StageCamera {
     }
 
     fun resize(width: Int, height: Int) {
+        this.width = width
+        this.height = height
         aspect = width.toFloat() / height
         update()
+    }
+
+    fun covers(worldX: Float, worldY: Float, worldZ: Float, radius: Float, x: Float, y: Float): Boolean {
+        val m = clipFromWorld
+        val w = m[3] * worldX + m[7] * worldY + m[11] * worldZ + m[15]
+        if (w <= near) return false
+        val clipX = m[0] * worldX + m[4] * worldY + m[8] * worldZ + m[12]
+        val clipY = m[1] * worldX + m[5] * worldY + m[9] * worldZ + m[13]
+        val screenX = (clipX / w + 1f) * 0.5f * width
+        val screenY = (1f - clipY / w) * 0.5f * height
+        return hypot(screenX - x, screenY - y) <= radius / (w * outlineScale) * height * 0.5f
     }
 
     private fun update() {

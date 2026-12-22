@@ -55,10 +55,24 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         characterModel?.project(stageCamera)
     }
 
+    val isReacting: Boolean get() = clip != null
+
     fun play(animation: String) {
         val model = characterModel ?: return
         val index = model.animations.indexOf(animation)
         if (index >= 0) clip = ClipPlayback(index, model.asset.instance.animator.getAnimationDuration(index))
+    }
+
+    fun touchesCharacter(x: Float, y: Float): Boolean {
+        val instance = characterModel?.asset?.instance ?: return false
+        val transforms = engine.transformManager
+        val world = FloatArray(16)
+        return (0 until instance.skinCount).any { skin ->
+            instance.getJointsAt(skin).any { joint ->
+                transforms.getWorldTransform(transforms.getInstance(joint), world)
+                stageCamera.covers(world[12], world[13], world[14], TOUCH_RADIUS, x, y)
+            }
+        }
     }
 
     fun attachSurface(surface: Surface, flags: Long) {
@@ -230,7 +244,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
     companion object {
         private const val MAX_FRAME_SECONDS = 0.1f
         private const val CLIP_FADE_SECONDS = 0.25f
-
+        private const val TOUCH_RADIUS = 0.12f
 
         init {
             Gltfio.init()

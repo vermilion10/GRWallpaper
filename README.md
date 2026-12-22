@@ -16,7 +16,7 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 
 ## Status
 
-Early development. The asset pipeline builds scene and character packs, the app previews them in 3D, and the live wallpaper runs on the home screen with atmosphere effects, tilt-switched scene states, gyroscope sway and page parallax. In-app pack import, further customization, tap reactions on the wallpaper, voice playback, scene music, water surfaces, and hair and cloth movement are not available yet.
+Early development. The asset pipeline builds scene and character packs, the app previews them in 3D, and the live wallpaper runs on the home screen with atmosphere effects, tilt-switched scene states, gyroscope sway, page parallax, tap reactions and voice lines. In-app pack import, further customization, scene music, water surfaces, and hair and cloth movement are not available yet.
 
 ## How it works
 
@@ -100,6 +100,8 @@ adb push scene.grpack character.grpack /sdcard/Android/data/dev.grwallpaper/file
 ```
 
 The left button in the preview chooses the scene state: a fixed one, or **Tilt to switch**, which changes state when you tilt the phone sideways and returns to the first state after a minute.
+
+Tap the assistant, in the app or on an empty spot of the home screen over them, to play a reaction with a voice line. Several quick taps trigger a different reaction. The **Voice on** button turns voice lines off and on; they also stay quiet while the phone is on silent or vibrate.
 
 Tap **Set wallpaper** in the app to apply it. The wallpaper renders at 30 fps and stops while it is hidden or the screen is off.
 

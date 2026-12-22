@@ -210,4 +210,12 @@ data class PackReaction(
     val cue: String? = null,
     val text: String = "",
     val voice: String? = null,
+    val triggers: List<PackTrigger> = emptyList(),
 )
+
+@Serializable
+data class PackTrigger(val type: String, val value: Int = 0, val weight: Int = 1) {
+    companion object {
+        const val TAP = "tap"
+    }
+}

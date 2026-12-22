@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -16,13 +17,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,7 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -40,11 +43,13 @@ import dev.grwallpaper.packs.PackManifest
 import dev.grwallpaper.packs.PackType
 import dev.grwallpaper.render.GrSurfaceView
 import dev.grwallpaper.wallpaper.GrWallpaperService
+import dev.grwallpaper.wallpaper.ReactionController
 import dev.grwallpaper.wallpaper.SceneMode
 import dev.grwallpaper.wallpaper.SceneStateController
 import dev.grwallpaper.wallpaper.WallpaperSettings
 import dev.grwallpaper.wallpaper.WallpaperSettingsStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -60,23 +65,34 @@ fun PreviewScreen() {
     val states = remember { SceneStateController(context, renderer::setSceneState) }
     val loaded = remember { mutableStateMapOf<PackType, PackManifest>() }
     var expected by remember { mutableStateOf<Int?>(null) }
-    var reaction by remember { mutableIntStateOf(0) }
+    var subtitle by remember { mutableStateOf("") }
+    val reactions = remember { ReactionController(context, renderer) { subtitle = it.text } }
 
     LaunchedEffect(library) {
         renderer.onModelReady = { loaded[it.type] = it }
         val packs = withContext(Dispatchers.IO) { library.loadSelected() }
         expected = packs.size
         packs.forEach(renderer::load)
+        reactions.setCharacter(packs.firstOrNull { it.manifest.type == PackType.CHARACTER })
         states.setRules(packs.firstOrNull { it.manifest.type == PackType.SCENE }?.manifest?.stateSwitch)
     }
 
     LaunchedEffect(settings.sceneMode) { states.setMode(settings.sceneMode) }
+
+    LaunchedEffect(settings.voice) { reactions.voiceEnabled = settings.voice }
+
+    LaunchedEffect(subtitle) {
+        if (subtitle.isEmpty()) return@LaunchedEffect
+        do delay(500) while (reactions.isBusy)
+        subtitle = ""
+    }
 
     LifecycleResumeEffect(surface) {
         surface.loop.resume()
         states.start()
         onPauseOrDispose {
             states.stop()
+            reactions.stop()
             surface.loop.pause()
         }
     }
@@ -84,6 +100,11 @@ fun PreviewScreen() {
     MaterialTheme(colorScheme = darkColorScheme()) {
         Box(Modifier.fillMaxSize()) {
             AndroidView(factory = { surface }, modifier = Modifier.fillMaxSize(), onRelease = { it.loop.release() })
+            Box(
+                Modifier.fillMaxSize().pointerInput(reactions) {
+                    detectTapGestures { reactions.tap(it.x, it.y) }
+                },
+            )
             when (expected) {
                 0 -> Text(
                     text = "No packs found. Copy .grpack files to\n${library.directory}",
@@ -92,6 +113,17 @@ fun PreviewScreen() {
                 )
                 loaded.size -> Unit
                 else -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+            }
+            if (subtitle.isNotEmpty()) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                        .padding(start = 24.dp, end = 24.dp, bottom = 88.dp),
+                ) {
+                    Text(subtitle, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), textAlign = TextAlign.Center)
+                }
             }
             Row(
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
@@ -104,12 +136,10 @@ fun PreviewScreen() {
                         scope.launch { store.setSceneMode(if (mode == names.lastIndex) SceneMode.AUTO else mode + 1) }
                     }) { Text(if (mode == SceneMode.AUTO) "Tilt to switch" else names[mode]) }
                 }
-                val animations = loaded[PackType.CHARACTER]?.reactions.orEmpty().mapNotNull { it.animation }
-                if (animations.isNotEmpty()) {
-                    FilledTonalButton(onClick = {
-                        renderer.play(animations[reaction % animations.size])
-                        reaction++
-                    }) { Text("Play reaction") }
+                if (loaded[PackType.CHARACTER]?.reactions.orEmpty().any { it.voice != null }) {
+                    FilledTonalButton(onClick = { scope.launch { store.setVoice(!settings.voice) } }) {
+                        Text(if (settings.voice) "Voice on" else "Voice off")
+                    }
                 }
                 if (PackType.SCENE in loaded) {
                     Button(onClick = { openWallpaperPicker(context) }) { Text("Set wallpaper") }

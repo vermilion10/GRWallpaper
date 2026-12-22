@@ -11,6 +11,7 @@ class LoadedPack(
     val images: Map<String, ByteArray>,
     val effects: List<PackEmitter>,
     val thumbnail: ByteArray?,
+    val voices: Map<String, ByteArray>,
 )
 
 class PackLibrary(context: Context) {
@@ -36,6 +37,7 @@ class PackLibrary(context: Context) {
             images = images.distinct().associateWith(archive::readBytes),
             effects = manifest.effects?.let { PackEmitter.parse(archive.readBytes(it).decodeToString()) }.orEmpty(),
             thumbnail = manifest.thumb?.let(archive::readBytes),
+            voices = manifest.reactions.mapNotNull { it.voice }.distinct().associateWith(archive::readBytes),
         )
     }
 

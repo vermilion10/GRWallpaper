@@ -735,6 +735,25 @@ def character_placements(tables, character_id, model):
     return placements
 
 
+TRIGGERS = {
+    "1": "idle",
+    "2": "affection",
+    "101": "login",
+    "102": "return",
+    "111": "session",
+    "120": "select",
+    "10001": "tap",
+    "10002": "shake",
+}
+
+
+def reaction_trigger(row):
+    kind = TRIGGERS.get(row["ConditionId"])
+    if kind is None:
+        return None
+    return {"type": kind, "value": int(row["ConditionParam"] or 0), "weight": int(row["Weight"] or 1)}
+
+
 def character_metadata(tables, character_id, lang):
     tables = tables_root(tables)
     characters = {r["Id"]: r for r in read_rows(tables / "share/character/character.csv")}
@@ -745,27 +764,29 @@ def character_metadata(tables, character_id, lang):
     cues = cue_lookup(tables)
     column = LANGUAGE_COLUMNS[lang]
     reactions = []
-    seen = set()
+    seen = {}
     for row in read_rows(tables / "client/signboard/signboardfeedback.csv"):
         if row["RoleId"] != str(character_id):
             continue
         key = (row["ActionId"], row["CvId"])
+        trigger = reaction_trigger(row)
         if key in seen:
+            if trigger:
+                seen[key]["triggers"].append(trigger)
             continue
-        seen.add(key)
         voice = voices.get(row["CvId"], {})
         cue_id = voice.get(f"Cvs[{column}]") or ""
         sheet, cue_name = cues.get(cue_id, ("", ""))
-        reactions.append(
-            {
-                "id": row["Id"],
-                "showType": int(row["ShowType"] or 0),
-                "animation": row["ActionId"] or None,
-                "cue": row["CvId"] or None,
-                "text": voice.get(f"CvContent[{column}]") or voice.get("CvContent[0]") or row.get("Content") or "",
-                "source": {"sheet": sheet, "cue": cue_name} if cue_name else None,
-            }
-        )
+        seen[key] = {
+            "id": row["Id"],
+            "showType": int(row["ShowType"] or 0),
+            "animation": row["ActionId"] or None,
+            "cue": row["CvId"] or None,
+            "text": voice.get(f"CvContent[{column}]") or voice.get("CvContent[0]") or row.get("Content") or "",
+            "triggers": [trigger] if trigger else [],
+            "source": {"sheet": sheet, "cue": cue_name} if cue_name else None,
+        }
+        reactions.append(seen[key])
     return {"name": character["LogName"] or character["Name"], "reactions": reactions}
 
 

@@ -1,7 +1,9 @@
 package dev.grwallpaper.wallpaper
 
 import android.app.WallpaperColors
+import android.app.WallpaperManager
 import android.graphics.BitmapFactory
+import android.os.Bundle
 import android.os.PowerManager
 import android.service.wallpaper.WallpaperService
 import android.view.SurfaceHolder
@@ -34,6 +36,7 @@ class GrWallpaperService : WallpaperService() {
         }
 
         private var loop: RenderLoop? = null
+        private var reactions: ReactionController? = null
         private var settings = WallpaperSettings()
         private var colors: WallpaperColors? = null
         private var gyroHorizontal = 0f
@@ -44,6 +47,7 @@ class GrWallpaperService : WallpaperService() {
             super.onCreate(surfaceHolder)
             val loop = RenderLoop(this@GrWallpaperService).also { loop = it }
             loop.attachTo(surfaceHolder)
+            val reactions = ReactionController(this@GrWallpaperService, loop.renderer).also { reactions = it }
             scope.launch {
                 WallpaperSettingsStore(this@GrWallpaperService).settings.collect {
                     settings = it
@@ -53,6 +57,7 @@ class GrWallpaperService : WallpaperService() {
             scope.launch {
                 val packs = withContext(Dispatchers.IO) { PackLibrary(this@GrWallpaperService).loadSelected() }
                 packs.forEach(loop.renderer::load)
+                reactions.setCharacter(packs.firstOrNull { it.manifest.type == PackType.CHARACTER })
                 states.setRules(packs.firstOrNull { it.manifest.type == PackType.SCENE }?.manifest?.stateSwitch)
                 colors = withContext(Dispatchers.Default) { paletteOf(packs) }
                 notifyColorsChanged()
@@ -70,7 +75,20 @@ class GrWallpaperService : WallpaperService() {
                 loop.pause()
                 gyro.stop()
                 states.stop()
+                reactions?.stop()
             }
+        }
+
+        override fun onCommand(
+            action: String?,
+            x: Int,
+            y: Int,
+            z: Int,
+            extras: Bundle?,
+            resultRequested: Boolean,
+        ): Bundle? {
+            if (action == WallpaperManager.COMMAND_TAP) reactions?.tap(x.toFloat(), y.toFloat())
+            return super.onCommand(action, x, y, z, extras, resultRequested)
         }
 
         override fun onOffsetsChanged(
@@ -91,6 +109,8 @@ class GrWallpaperService : WallpaperService() {
             scope.cancel()
             gyro.stop()
             states.stop()
+            reactions?.stop()
+            reactions = null
             loop?.release()
             loop = null
             super.onDestroy()
@@ -100,6 +120,7 @@ class GrWallpaperService : WallpaperService() {
             val loop = loop ?: return
             loop.frameRate = if (power.isPowerSaveMode) min(settings.frameRate, SAVER_FRAME_RATE) else settings.frameRate
             states.setMode(settings.sceneMode)
+            reactions?.voiceEnabled = settings.voice
         }
 
         private fun updateTilt() {
