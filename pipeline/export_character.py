@@ -14,6 +14,7 @@ import numpy as np
 import UnityPy
 
 from export_scene import ARRAY_BUFFER, SceneExporter, key_of
+from springs import CHAIN_SCRIPT, COLLIDER_SCRIPT, describe_chain, describe_collider
 
 TRANSFORM_CLASS = 4
 SKINNED_MESH_RENDERER_CLASS = 137
@@ -107,6 +108,7 @@ class CharacterExporter(SceneExporter):
     def __init__(self, env, out_dir):
         super().__init__(env, out_dir)
         self.node_by_object = {}
+        self.game_objects = []
         self.pending_skins = []
         self.skipped_bindings = 0
 
@@ -114,6 +116,7 @@ class CharacterExporter(SceneExporter):
         game_object = game_object_reader.read()
         index = super().export_node(game_object_reader)
         self.node_by_object[key_of(game_object_reader)] = index
+        self.game_objects.append((index, game_object))
         node = self.gltf.doc["nodes"][index]
         if "mesh" in node:
             for component in self.components(game_object):
@@ -156,6 +159,41 @@ class CharacterExporter(SceneExporter):
             self.gltf.doc["nodes"][node_index]["skin"] = len(skins) - 1
         if skins:
             self.gltf.doc["skins"] = skins
+
+    def node_of(self, pointer):
+        if not pointer:
+            return None
+        return self.node_by_object.get(key_of(pointer.deref_parse_as_object().m_GameObject.deref()))
+
+    def export_springs(self):
+        nodes = self.gltf.doc["nodes"]
+        colliders = []
+        collider_index = {}
+        chains = []
+        for index, game_object in self.game_objects:
+            for component in self.components(game_object):
+                if component.type.name != "MonoBehaviour":
+                    continue
+                name, _ = self.script_name(component)
+                if name == COLLIDER_SCRIPT:
+                    collider_index[key_of(component)] = len(colliders)
+                    colliders.append(describe_collider(nodes[index]["name"], component.read_typetree(check_read=False)))
+                elif name == CHAIN_SCRIPT:
+                    chains.append(component)
+        described = []
+        for component in chains:
+            data = component.read_typetree(check_read=False)
+            pointers = component.read_typetree(wrap=True, check_read=False)
+            root = self.node_of(pointers.Root)
+            if root is None or not data["m_Enabled"] or not pointers.BoneDataSO:
+                continue
+            settings = pointers.BoneDataSO.deref().read_typetree(check_read=False)
+            touched = [collider_index.get(key_of(c.deref())) for c in pointers.Colliders if c]
+            excluded = {self.node_of(e) for e in pointers.Exclusions}
+            described.append(
+                describe_chain(nodes, root, excluded, data, settings, [c for c in touched if c is not None])
+            )
+        return {"colliders": colliders, "chains": described} if described else None
 
     def node_paths(self, root_index):
         paths = {}
@@ -272,7 +310,8 @@ class CharacterExporter(SceneExporter):
             clip = reader.read()
             if self.export_clip(clip, nodes_by_hash, frame_rate):
                 exported.append(clip.m_Name)
-        self.gltf.doc["scenes"][0]["extras"] = {"source": prefab_path}
+        springs = self.export_springs()
+        self.gltf.doc["scenes"][0]["extras"] = {"source": prefab_path, "springs": springs}
         self.gltf.write(self.out_dir, name)
         return {
             "prefab": prefab_path,
@@ -281,6 +320,7 @@ class CharacterExporter(SceneExporter):
             "skins": len(self.gltf.doc.get("skins", [])),
             "materials": len(self.gltf.doc.get("materials", [])),
             "animations": exported,
+            "springChains": len(springs["chains"]) if springs else 0,
             "unresolvedBindings": self.skipped_bindings,
             "binBytes": len(self.gltf.blob),
         }

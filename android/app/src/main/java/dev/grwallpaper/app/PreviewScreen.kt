@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -98,6 +99,8 @@ fun PreviewScreen() {
 
     LaunchedEffect(settings.voice) { reactions.voiceEnabled = settings.voice }
 
+    LaunchedEffect(settings.breeze) { renderer.breeze = settings.breeze }
+
     LaunchedEffect(settings.frameRate) { surface.loop.frameRate = settings.frameRate }
 
     LaunchedEffect(subtitle) {
@@ -125,7 +128,10 @@ fun PreviewScreen() {
         AndroidView(factory = { surface }, modifier = Modifier.fillMaxSize(), onRelease = { it.loop.release() })
         Box(
             Modifier.fillMaxSize().pointerInput(reactions) {
-                detectTapGestures { reactions.tap(it.x, it.y) }
+                var start = Offset.Zero
+                detectTapGestures(onPress = { start = it }) { end ->
+                    if ((end - start).getDistance() < viewConfiguration.touchSlop) reactions.tap(end.x, end.y)
+                }
             },
         )
         val items = library.items
@@ -173,6 +179,7 @@ fun PreviewScreen() {
                 setFrameRate = { scope.launch { store.setFrameRate(it) } },
                 setVoice = { scope.launch { store.setVoice(it) } },
                 setCameraSway = { scope.launch { store.setCameraSway(it) } },
+                setBreeze = { scope.launch { store.setBreeze(it) } },
             ),
             onDismiss = { sheetOpen = false },
         )

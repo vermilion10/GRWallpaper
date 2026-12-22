@@ -33,9 +33,16 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
     private var portrait = true
     private var lastFrameNanos = 0L
     private var clip: ClipPlayback? = null
+    private var springs: SpringBones? = null
     private var idleTime = 0f
 
     private val stateBlend = StateBlend()
+
+    var breeze = false
+        set(value) {
+            field = value
+            springs?.breeze = value
+        }
 
     var onModelReady: ((PackManifest) -> Unit)? = null
 
@@ -57,6 +64,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         } else {
             characterModel?.let(::destroyModel)
             characterModel = null
+            springs = null
             clip = null
         }
         updateLook()
@@ -185,6 +193,8 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         } else {
             characterModel?.let(::destroyModel)
             characterModel = model
+            springs = model.manifest.springs?.let { SpringBones(it, model.asset, engine.transformManager) }
+            springs?.breeze = breeze
             clip = null
             idleTime = 0f
         }
@@ -221,6 +231,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         if (idle >= 0) {
             idleTime = (idleTime + delta) % animator.getAnimationDuration(idle).coerceAtLeast(MAX_FRAME_SECONDS)
         }
+        springs?.restore()
         val active = clip
         if (active != null) {
             active.time = min(active.time + delta, active.duration)
@@ -232,6 +243,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         } else if (idle >= 0) {
             animator.applyAnimation(idle, idleTime)
         }
+        springs?.simulate(delta)
         animator.updateBoneMatrices()
     }
 
@@ -255,6 +267,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         character.project(stageCamera)
         val transforms = engine.transformManager
         transforms.setTransform(transforms.getInstance(character.asset.root), stageMatrix(stage, placement))
+        springs?.reset()
     }
 
     private class LoadingModel(val model: PackModel, val loader: ResourceLoader)

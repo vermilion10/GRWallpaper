@@ -8,7 +8,7 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 
 - Real-time 3D scenes with their baked lighting, rendered natively with [Filament](https://github.com/google/filament)
 - Atmosphere from the original scene data: sky, distance and height fog, reflections, color grading, bloom, drifting mist, light shafts, waterfalls, leaves and birds
-- A 3D assistant character with idle animations, touch reactions and voice lines
+- A 3D assistant character with idle animations, touch reactions, voice lines, and hair and clothes that move with them
 - Scene states switched by tilting the phone, day/night variants and optional scene music
 - Home-screen parallax and gyroscope camera sway
 - Material 3 Expressive app for browsing, previewing and customizing scenes and assistants
@@ -16,7 +16,7 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 
 ## Status
 
-Early development. The asset pipeline builds scene and character packs. The app imports and manages packs, previews them in 3D and sets the live wallpaper, which has atmosphere effects, tilt-switched scene states, gyroscope sway, page parallax, tap reactions and voice lines. Character position controls, scene music, water surfaces, and hair and cloth movement are not available yet.
+Early development. The asset pipeline builds scene and character packs. The app imports and manages packs, previews them in 3D and sets the live wallpaper, which has atmosphere effects, tilt-switched scene states, gyroscope sway, page parallax, tap reactions, voice lines, and hair and cloth movement. Character position controls, scene music and water surfaces are not available yet.
 
 ## How it works
 
@@ -56,7 +56,7 @@ Render a preview from the lobby camera with the baked lighting applied (`--set` 
 blender -b --factory-startup -P pipeline/blender/preview_scene.py -- out/scene/scene.gltf preview.png --set 0
 ```
 
-Export a character with its skeleton, skin weights, facial blendshapes and animation clips. `--clips` selects clips by a substring of their asset path and can be repeated:
+Export a character with its skeleton, skin weights, facial blendshapes, animation clips and spring-bone settings for hair and cloth. `--clips` selects clips by a substring of their asset path and can be repeated:
 
 ```bash
 uv run pipeline/export_character.py path/to/decrypted r1luxiyamd010021.prefab --clips r1luxiyamdcommondisplay --output out/character
@@ -112,6 +112,7 @@ Tap **Library** to choose the scene and assistant, remove packs and change setti
 | Frame rate | 30 or 60 fps. Battery Saver limits the wallpaper to 30 fps |
 | Voice lines | Plays a voice line with each reaction. Always quiet while the device is on silent or vibrate |
 | Camera sway | Moves the view as you tilt the device |
+| Breeze | Stirs hair and clothes while the assistant stands still |
 
 The wallpaper picks up these changes without being set again. It stops rendering while it is hidden or the screen is off.
 

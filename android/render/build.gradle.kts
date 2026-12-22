@@ -28,6 +28,7 @@ dependencies {
     api(libs.filament.android)
     api(libs.filament.gltfio)
     add(matc.name, "com.google.android.filament:matc:${libs.versions.filament.get()}:$matcPlatform@exe")
+    testImplementation(libs.junit)
 }
 
 abstract class CompileMaterials @Inject constructor(private val exec: ExecOperations) : DefaultTask() {

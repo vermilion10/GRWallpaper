@@ -36,6 +36,7 @@ data class PackManifest(
     val voiceLanguage: String? = null,
     val animations: PackAnimations = PackAnimations(),
     val reactions: List<PackReaction> = emptyList(),
+    val springs: PackSprings? = null,
 ) {
     val images: List<String>
         get() = (states.mapNotNull { it.settings.environment?.image } + listOfNotNull(postProcess?.lut)).distinct()
@@ -206,6 +207,32 @@ data class HeightFog(
 
 @Serializable
 data class PackAnimations(val idle: String? = null, val all: List<String> = emptyList())
+
+@Serializable
+data class PackSprings(val colliders: List<SpringCollider> = emptyList(), val chains: List<SpringChain> = emptyList())
+
+@Serializable
+data class SpringCollider(
+    val node: String,
+    val center: List<Float> = listOf(0f, 0f, 0f),
+    val axis: Int = 1,
+    val radius: Float,
+    val height: Float = 0f,
+    val inside: Boolean = false,
+)
+
+@Serializable
+data class SpringChain(val bones: List<SpringBone>, val colliders: List<Int> = emptyList())
+
+@Serializable
+data class SpringBone(
+    val node: String,
+    val parent: Int,
+    val damping: Float,
+    val elasticity: Float,
+    val stiffness: Float,
+    val radius: Float = 0f,
+)
 
 @Serializable
 data class PackReaction(

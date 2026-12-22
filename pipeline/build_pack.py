@@ -818,7 +818,8 @@ def build_character(args):
     with tempfile.TemporaryDirectory() as temp:
         staging = pathlib.Path(temp)
         builder = PackBuilder(args.export, staging, gltfpack_command(args.gltfpack), args.compress_textures)
-        prefab = builder.doc["scenes"][0].get("extras", {}).get("source", "")
+        exported = builder.doc["scenes"][0].get("extras", {})
+        prefab = exported.get("source", "")
         placements = character_placements(args.tables, args.character_id, pathlib.PurePosixPath(prefab).stem)
         builder.assign_material_textures()
         builder.separate_color_and_data()
@@ -854,6 +855,7 @@ def build_character(args):
             "animations": {"idle": args.idle if args.idle in animations else (animations[0] if animations else None), "all": animations},
             "placements": placements,
             "reactions": reactions,
+            "springs": exported.get("springs"),
         }
         output = write_pack(staging, manifest, pathlib.Path(args.output) / f"character-{args.character_id}.grpack")
     print(f"{outlines} outline primitive(s) added", file=sys.stderr)

@@ -125,6 +125,7 @@ class GrWallpaperService : WallpaperService() {
             val loop = loop ?: return
             loop.frameRate = if (power.isPowerSaveMode) min(settings.frameRate, SAVER_FRAME_RATE) else settings.frameRate
             states.setMode(settings.sceneMode)
+            loop.renderer.breeze = settings.breeze
             reactions?.voiceEnabled = settings.voice
             if (!settings.cameraSway) gyro.stop()
         }

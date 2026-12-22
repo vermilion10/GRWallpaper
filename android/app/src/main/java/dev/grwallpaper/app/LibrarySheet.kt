@@ -64,6 +64,7 @@ class SheetActions(
     val setFrameRate: (Int) -> Unit,
     val setVoice: (Boolean) -> Unit,
     val setCameraSway: (Boolean) -> Unit,
+    val setBreeze: (Boolean) -> Unit,
 )
 
 @Composable
@@ -129,6 +130,7 @@ fun LibrarySheet(
             )
             SwitchRow("Voice lines", "Play when you tap the assistant", settings.voice, actions.setVoice)
             SwitchRow("Camera sway", "Move the view as you tilt the device", settings.cameraSway, actions.setCameraSway)
+            SwitchRow("Breeze", "Stir hair and clothes while the assistant stands still", settings.breeze, actions.setBreeze)
         }
     }
 

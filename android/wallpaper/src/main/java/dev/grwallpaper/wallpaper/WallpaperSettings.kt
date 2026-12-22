@@ -26,6 +26,7 @@ data class WallpaperSettings(
     val frameRate: Int = 30,
     val voice: Boolean = true,
     val cameraSway: Boolean = true,
+    val breeze: Boolean = true,
     val packs: PackSelection = PackSelection(),
 )
 
@@ -42,6 +43,7 @@ class WallpaperSettingsStore(context: Context) {
                 frameRate = stored[FRAME_RATE] ?: defaults.frameRate,
                 voice = stored[VOICE] ?: defaults.voice,
                 cameraSway = stored[CAMERA_SWAY] ?: defaults.cameraSway,
+                breeze = stored[BREEZE] ?: defaults.breeze,
                 packs = PackSelection(stored[SCENE_ID], stored[CHARACTER_ID], stored[LIBRARY_REVISION] ?: 0),
             )
         }
@@ -54,6 +56,8 @@ class WallpaperSettingsStore(context: Context) {
     suspend fun setVoice(value: Boolean) = set(VOICE, value)
 
     suspend fun setCameraSway(value: Boolean) = set(CAMERA_SWAY, value)
+
+    suspend fun setBreeze(value: Boolean) = set(BREEZE, value)
 
     suspend fun selectPack(type: PackType, id: String) =
         set(if (type == PackType.SCENE) SCENE_ID else CHARACTER_ID, id)
@@ -71,6 +75,7 @@ class WallpaperSettingsStore(context: Context) {
         val FRAME_RATE = intPreferencesKey("frame_rate")
         val VOICE = booleanPreferencesKey("voice")
         val CAMERA_SWAY = booleanPreferencesKey("camera_sway")
+        val BREEZE = booleanPreferencesKey("breeze")
         val SCENE_ID = stringPreferencesKey("scene_id")
         val CHARACTER_ID = stringPreferencesKey("character_id")
         val LIBRARY_REVISION = intPreferencesKey("library_revision")
