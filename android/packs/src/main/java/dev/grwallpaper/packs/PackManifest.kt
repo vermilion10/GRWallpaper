@@ -110,7 +110,13 @@ data class PackState(
 )
 
 @Serializable
+data class PackClock(val dayHour: Int = 6, val nightHour: Int = 18) {
+    fun stateAt(hour: Int) = if (hour in dayHour until nightHour) 0 else 1
+}
+
+@Serializable
 data class PackStateSwitch(
+    val clock: PackClock? = null,
     val tiltDegrees: Float = 20f,
     val uprightLimitDegrees: Float = 60f,
     val checkSeconds: Float = 0.5f,

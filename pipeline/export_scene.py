@@ -15,12 +15,15 @@ from UnityPy.helpers.MeshHelper import MeshHandler
 
 import effects
 import scene_state
+from timeline import StateTimelines
 
 ARRAY_BUFFER = 34962
 ELEMENT_ARRAY_BUFFER = 34963
 FLOAT = 5126
 UNSIGNED_INT = 5125
 UNSIGNED_SHORT = 5123
+
+BUILTIN_QUAD = 10210
 
 SCRIPT_EXTRAS = {
     "XUvController",
@@ -149,6 +152,7 @@ class SceneExporter:
         self.lightmap_by_renderer = {}
         self.lightmap_sets = []
         self.state_by_renderer = {}
+        self.state_activity = {}
         self.post_process = None
         self.skipped = {"particles": 0, "missingMesh": 0, "badMesh": 0}
 
@@ -306,7 +310,27 @@ class SceneExporter:
         self.material_cache[key] = index
         return index
 
+    def add_quad(self, material_indices):
+        corners = np.array([[0.5, -0.5, 0], [-0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0]], dtype=np.float32)
+        uv = np.array([[0, 1], [1, 1], [0, 0], [1, 0]], dtype=np.float32)
+        normals = np.tile(np.array([0, 0, -1], dtype=np.float32), (4, 1))
+        indices = np.array([0, 1, 3, 3, 2, 0], dtype=np.uint32)
+        primitive = {
+            "attributes": {
+                "POSITION": self.gltf.add_accessor(corners, "VEC3", ARRAY_BUFFER, with_bounds=True),
+                "NORMAL": self.gltf.add_accessor(normals, "VEC3", ARRAY_BUFFER),
+                "TEXCOORD_0": self.gltf.add_accessor(uv, "VEC2", ARRAY_BUFFER),
+            },
+            "indices": self.gltf.add_accessor(indices, "SCALAR", ELEMENT_ARRAY_BUFFER),
+        }
+        if material_indices and material_indices[0] is not None:
+            primitive["material"] = material_indices[0]
+        self.gltf.doc["meshes"].append({"name": "Quad", "primitives": [primitive]})
+        return len(self.gltf.doc["meshes"]) - 1
+
     def export_mesh(self, pointer, material_indices):
+        if pointer.m_PathID == BUILTIN_QUAD:
+            return self.add_quad(material_indices)
         reader = pointer.deref()
         key = (key_of(reader), tuple(material_indices))
         if key in self.mesh_cache:
@@ -634,6 +658,9 @@ class SceneExporter:
         extras = {}
         if not game_object.m_IsActive:
             extras["active"] = False
+        activity = self.state_activity.get(key_of(game_object_reader))
+        if activity:
+            extras["stateActive"] = [activity.get(state, bool(game_object.m_IsActive)) for state in (0, 1)]
 
         components = self.components(game_object)
         transform = next((c for c in components if c.type.name in ("Transform", "RectTransform")), None)
@@ -719,6 +746,10 @@ class SceneExporter:
         root_components = self.components(root_object)
         self.load_lightmaps(root_components)
         self.load_material_states(root_components)
+        timelines = StateTimelines(root)
+        self.state_activity = timelines.activity
+        for key, values in timelines.renderers.items():
+            self.state_by_renderer.setdefault(key, {}).update(values)
         self.out_dir.mkdir(parents=True, exist_ok=True)
         states = self.scene_states(root, root_components)
         settings = self.scene_settings(root_components)

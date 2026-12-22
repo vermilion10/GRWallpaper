@@ -6,9 +6,13 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
 import android.view.Display
 import android.view.Surface
+import dev.grwallpaper.packs.PackClock
 import dev.grwallpaper.packs.PackStateSwitch
+import java.time.LocalTime
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -21,6 +25,9 @@ class SceneStateController(
     private val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
     private val gravity =
         sensors.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    private val handler = Handler(Looper.getMainLooper())
+    private val clockCheck = Runnable { followClock(immediately = false) }
+    private var clock: PackClock? = null
     private var tilt: TiltSwitch? = null
     private var mode = SceneMode.AUTO
     private var firstEventNanos = 0L
@@ -28,7 +35,8 @@ class SceneStateController(
     private var listening = false
 
     fun setRules(rules: PackStateSwitch?) {
-        tilt = rules?.let(::TiltSwitch)
+        clock = rules?.clock
+        tilt = rules?.takeIf { it.clock == null }?.let(::TiltSwitch)
         apply(immediately = true)
     }
 
@@ -42,11 +50,13 @@ class SceneStateController(
     fun start() {
         started = true
         updateListening()
+        followClock(immediately = true)
     }
 
     fun stop() {
         started = false
         updateListening()
+        handler.removeCallbacks(clockCheck)
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -68,8 +78,22 @@ class SceneStateController(
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
 
     private fun apply(immediately: Boolean) {
-        onState(if (mode == SceneMode.AUTO) tilt?.state ?: 0 else mode, immediately)
+        onState(if (mode == SceneMode.AUTO) clockState() ?: tilt?.state ?: 0 else mode, immediately)
         updateListening()
+        scheduleClock()
+    }
+
+    private fun clockState() = clock?.stateAt(LocalTime.now().hour)
+
+    private fun followClock(immediately: Boolean) {
+        val state = clockState()
+        if (mode == SceneMode.AUTO && state != null) onState(state, immediately)
+        scheduleClock()
+    }
+
+    private fun scheduleClock() {
+        handler.removeCallbacks(clockCheck)
+        if (started && mode == SceneMode.AUTO && clock != null) handler.postDelayed(clockCheck, CLOCK_CHECK_MILLIS)
     }
 
     private fun updateListening() {
@@ -81,5 +105,9 @@ class SceneStateController(
         } else {
             sensors.unregisterListener(this)
         }
+    }
+
+    private companion object {
+        const val CLOCK_CHECK_MILLIS = 30_000L
     }
 }

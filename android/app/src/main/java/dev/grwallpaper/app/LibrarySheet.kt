@@ -118,9 +118,10 @@ fun LibrarySheet(
 
             val states = scene?.manifest?.states.orEmpty().map { it.name }
             if (states.size > 1) {
+                val automatic = if (scene?.manifest?.stateSwitch?.clock != null) "By time of day" else "Tilt to switch"
                 SectionTitle("Scene state")
                 Choices(
-                    options = listOf(SceneMode.AUTO to "Tilt to switch") + states.mapIndexed { index, name -> index to name },
+                    options = listOf(SceneMode.AUTO to automatic) + states.mapIndexed { index, name -> index to name },
                     selected = settings.sceneMode.coerceAtMost(states.lastIndex),
                     onSelect = actions.setSceneMode,
                 )

@@ -9,7 +9,7 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 - Real-time 3D scenes with their baked lighting, rendered natively with [Filament](https://github.com/google/filament)
 - Atmosphere from the original scene data: sky, distance and height fog, reflections, color grading, bloom, drifting mist, light shafts, waterfalls, rippling water with mirrored scenery, snow and moss, scenery that turns between seasons, leaves and birds
 - 3D assistant characters with toon shading, metal and sparkle effects, idle animations, touch reactions, voice lines, and hair and clothes that move with them
-- Scene states switched by tilting the phone, day/night variants and optional scene music
+- Scene states switched by tilting the phone, day and night versions that follow the clock, and optional scene music
 - Home-screen parallax and gyroscope camera sway
 - Assistant placement: drag to move, pinch to resize, and turn, saved for each assistant in portrait and landscape
 - Material 3 Expressive app for browsing, previewing and customizing scenes and assistants
@@ -17,7 +17,7 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 
 ## Status
 
-Early development. The asset pipeline builds scene and character packs. The app imports and manages packs, previews them in 3D and sets the live wallpaper, which has atmosphere effects, tilt-switched scene states, gyroscope sway, page parallax, tap reactions, voice lines, scene music, and hair and cloth movement. The assistant can be moved, resized and turned.
+Early development. The asset pipeline builds scene and character packs. The app imports and manages packs, previews them in 3D and sets the live wallpaper, which has atmosphere effects, scene states switched by tilt or time of day, gyroscope sway, page parallax, tap reactions, voice lines, scene music, and hair and cloth movement. The assistant can be moved, resized and turned.
 
 ## How it works
 
@@ -45,7 +45,7 @@ List the scenes available in your extracted game tables:
 python pipeline/recon.py path/to/extracted/tables
 ```
 
-Export a scene prefab from a folder of decrypted bundles to glTF. The output keeps the scene hierarchy, PBR materials, both texture UV sets, per-object lightmap scale/offset for every lightmap set, camera, gyroscope and UV-scroll settings, scene states, and particle effects as glTF extras:
+Export a scene prefab from a folder of decrypted bundles to glTF. The output keeps the scene hierarchy, PBR materials, both texture UV sets, per-object lightmap scale/offset for every lightmap set, camera, gyroscope and UV-scroll settings, scene states with the material changes and objects that belong to each one, and particle effects as glTF extras:
 
 ```bash
 uv run pipeline/export_scene.py path/to/decrypted uimain3dalpha01.prefab --output out/scene
@@ -109,7 +109,7 @@ Tap **Library** to choose the scene and assistant, remove packs and change setti
 
 | Setting | What it does |
 | --- | --- |
-| Scene state | Keeps one state, or switches when you tilt the device sideways and returns to the first state after a minute |
+| Scene state | Keeps one state, or switches by itself. Most scenes switch when you tilt the device sideways and return to the first state after a minute. Scenes with a day and a night version follow the clock: day from 6:00 to 18:00, night otherwise |
 | Frame rate | 30 or 60 fps. Battery Saver limits the wallpaper to 30 fps |
 | Music | Plays the scene's own track and continues where it left off. Off by default. Stays quiet while another app plays audio, on the lock screen, and while the device is on silent or vibrate |
 | Voice lines | Plays a voice line with each reaction. Always quiet while the device is on silent or vibrate |

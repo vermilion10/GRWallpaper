@@ -43,6 +43,7 @@ EFFECT_STATE_PROPERTIES = {
     "_SecondColor",
     "_DissolutionColor",
     "_EffectBrightness",
+    "_DissolutionThreshold",
     "_FlowSpeed",
     "_FlowIntensity",
 }
@@ -51,6 +52,9 @@ STATE_TRANSITION = {"transitionSeconds": 6.0, "blendDelaySeconds": 1.0, "blendSe
 PLACEMENT_SCREENS = {"landscape": "UiPhotograph", "portrait": "UiPhotographPortrait"}
 UNSUPPORTED_SHADERS = ("XSkybox/XSun", "XSkybox/XMoon")
 EFFECT_SHADER = "XEffect/Effect"
+UNBATCHED_EFFECT_SHADER = "XEffect/EffectNoBatching"
+CLOCK_SCENE = "2"
+CLOCK_KEYS = (("BackgroundChangeTimeEnd", "6:00:00"), ("BackgroundChangeTimeStr", "18:00:00"))
 EFFECT_SLOTS = {"_FlowTex": "normalTexture", "_MaskTex": "metallicRoughnessTexture", "_SecondTex": "emissiveTexture", "_DissolutionTex": "occlusionTexture"}
 EFFECT_FLOATS = (
     "_ColorMask",
@@ -156,6 +160,9 @@ class PackBuilder:
         self.turntable = {}
         self.shadowmasks = {}
         self.world = {}
+        for material in self.doc["materials"]:
+            if material.get("extras", {}).get("shader") == UNBATCHED_EFFECT_SHADER:
+                material["extras"]["shader"] = EFFECT_SHADER
         self.parents = {child: i for i, node in enumerate(self.doc["nodes"]) for child in node.get("children", [])}
 
     def run_gltfpack(self, source, output, flags):
@@ -290,12 +297,24 @@ class PackBuilder:
             self.world[index] = local if parent is None else self.world_matrix(parent) @ local
         return self.world[index]
 
-    def is_active(self, index):
+    def active_states(self, index):
+        states = set(range(MAX_STATES))
         while index is not None:
-            if self.doc["nodes"][index].get("extras", {}).get("active") is False:
-                return False
+            extras = self.doc["nodes"][index].get("extras", {})
+            active = extras.get("stateActive", [extras.get("active", True)] * MAX_STATES)
+            states &= {state for state, shown in enumerate(active) if shown}
             index = self.parents.get(index)
-        return True
+        return states
+
+    def is_active(self, index):
+        return bool(self.active_states(index))
+
+    def only_state(self, index):
+        states = self.active_states(index)
+        if len(states) == 1:
+            return states.pop()
+        groups = self.turntable.get("states", {})
+        return groups.get(self.ancestor_in(index, groups))
 
     def is_supported(self, mesh):
         shaders = [self.doc["materials"][p["material"]].get("extras", {}).get("shader") for p in mesh["primitives"] if "material" in p]
@@ -394,7 +413,7 @@ class PackBuilder:
                 unsupported += 1
                 continue
             entries = {e["set"]: e for e in extras.get("lightmaps", []) if e["set"] < len(sets)}
-            mesh = self.bake_mesh(index, mesh, sets, entries, extras, materials)
+            mesh = self.bake_mesh(index, mesh, sets, entries, self.fading(index, mesh, extras), materials)
             pivot = self.ancestor_in(index, self.turntable.get("pivots", {}))
             if pivot is not None:
                 members.setdefault(pivot, []).append(len(nodes))
@@ -424,6 +443,19 @@ class PackBuilder:
         print(f"{len(nodes)} object(s) packed, {unsupported} with unsupported effects skipped", file=sys.stderr)
         return len(sets)
 
+    def fading(self, index, mesh, extras):
+        state = self.only_state(index) if len(self.active_states(index)) == 1 else None
+        if state is None:
+            return extras
+        materials = [self.doc["materials"][p["material"]]["extras"] for p in mesh["primitives"] if "material" in p]
+        if any(material.get("shader") != EFFECT_SHADER for material in materials):
+            print(f"{self.doc['nodes'][index]['name']} belongs to one state but cannot fade", file=sys.stderr)
+            return extras
+        default = materials[0].get("colors", {}).get("_TintColor", [1.0] * 4)
+        tint = extras.get("stateValues", {}).get("_TintColor", [default] * MAX_STATES)[state]
+        tints = [tint if s == state else [*tint[:3], 0.0] for s in range(MAX_STATES)]
+        return {**extras, "stateValues": {**extras.get("stateValues", {}), "_TintColor": tints}}
+
     def bake_mesh(self, index, mesh, sets, entries, extras, materials):
         first = entries[min(entries)] if entries else None
         textures = tuple(sets[i]["lightmaps"][entries[i]["index"]] if i in entries else None for i in range(len(sets)))
@@ -436,7 +468,7 @@ class PackBuilder:
             attributes = primitive["attributes"]
             source = self.doc["materials"][primitive["material"]]
             lightmap = None
-            if first is not None and "TEXCOORD_1" in attributes:
+            if first is not None and "TEXCOORD_1" in attributes and "XScene/" in source["extras"].get("shader", ""):
                 scale_x, scale_y, offset_x, offset_y = first["scaleOffset"]
                 uv = self.read_floats(attributes["TEXCOORD_1"], 2) * (scale_x, scale_y) + (offset_x, offset_y)
                 attributes["TEXCOORD_1"] = self.append_floats(uv)
@@ -473,10 +505,10 @@ class PackBuilder:
         mirror = np.diag([-1.0, 1.0, 1.0, 1.0])
         emitter["material"] = self.doc["materials"][material]["name"]
         world = self.world_matrix(index)
-        state = self.turntable.get("states", {}).get(self.ancestor_in(index, self.turntable.get("states", {})))
+        state = self.only_state(index)
         if state is not None:
             emitter["state"] = state
-        if state == 1 and self.ancestor_in(index, self.turntable["pivots"]):
+        if state == 1 and self.ancestor_in(index, self.turntable.get("pivots", {})):
             world = np.diag([-1.0, 1.0, -1.0, 1.0]) @ world
         emitter["matrix"] = [round(v, 6) for v in (mirror @ world @ mirror).T.flatten().tolist()]
         self.emitters.append(emitter)
@@ -745,6 +777,7 @@ def scene_metadata(tables, scene_id):
         "name": row["Name"],
         "description": row.get("WorldDescription", ""),
         "states": states,
+        "clock": row["Type"] == CLOCK_SCENE,
         "tags": [t for t in (row.get("Tag[0]"), row.get("Tag[1]")) if t],
     }
 
@@ -786,6 +819,13 @@ def state_switch(tables, scene_id):
     }
 
 
+def clock_switch(tables):
+    path = tables_root(tables) / "client/config/clientconfig.csv"
+    config = {row["Key"]: row["Value"] for row in read_rows(path)} if path.exists() else {}
+    hours = [int(config.get(key, default).split(":")[0]) for key, default in CLOCK_KEYS]
+    return {"clock": {"dayHour": hours[0], "nightHour": hours[1]}, **STATE_TRANSITION}
+
+
 def build_scene(args):
     meta = scene_metadata(args.tables, args.scene_id)
     with tempfile.TemporaryDirectory() as temp:
@@ -821,6 +861,8 @@ def build_scene(args):
                     environment["image"] = builder.copy_image(environment["image"], environment["image"])
             states.append(state)
         switch = state_switch(args.tables, args.scene_id) if len(states) > 1 else None
+        if len(states) > 1 and meta["clock"]:
+            switch = clock_switch(args.tables)
         if switch and "blendSeconds" in turntable:
             switch["blendSeconds"] = turntable["blendSeconds"]
         if post and post.get("lut"):
