@@ -13,11 +13,13 @@ import zlib
 import numpy as np
 import UnityPy
 
+import scene_state
 from export_scene import ARRAY_BUFFER, SceneExporter, key_of
 from springs import CHAIN_SCRIPT, COLLIDER_SCRIPT, describe_chain, describe_collider
 
 TRANSFORM_CLASS = 4
 SKINNED_MESH_RENDERER_CLASS = 137
+FACE_SHADOW_KEYWORD = "_SHADOW_OBJECT_SPACE_NORMAL_MAP"
 TRANSFORM_DIMENSIONS = {1: 3, 2: 4, 3: 3, 4: 3}
 
 
@@ -124,6 +126,16 @@ class CharacterExporter(SceneExporter):
                     self.pending_skins.append((index, component.read()))
         return index
 
+    def export_reflection(self, pointer):
+        reader = pointer.deref()
+        if reader.type.name != "Cubemap":
+            return None
+        key = key_of(reader)
+        if self.texture_cache.get(key) is None:
+            texture = reader.read()
+            self.texture_cache[key] = (self.add_image(scene_state.reflection_atlas(texture), texture.m_Name),)
+        return self.texture_cache[key]
+
     def ensure_weights(self, mesh_index):
         primitives = self.gltf.doc["meshes"][mesh_index]["primitives"]
         if all("JOINTS_0" in p["attributes"] for p in primitives):
@@ -153,6 +165,12 @@ class CharacterExporter(SceneExporter):
             mesh = renderer.m_Mesh.deref().read()
             bind_poses = np.stack([convert_matrix(m) for m in mesh.m_BindPose]) if mesh.m_BindPose else None
             skin = {"joints": joints, "skeleton": root_index}
+            facing = self.node_of(renderer.m_RootBone)
+            if facing is not None:
+                for primitive in self.gltf.doc["meshes"][self.gltf.doc["nodes"][node_index]["mesh"]]["primitives"]:
+                    extras = self.gltf.doc["materials"][primitive["material"]]["extras"]
+                    if FACE_SHADOW_KEYWORD in extras["keywords"]:
+                        extras["facing"] = self.gltf.doc["nodes"][facing]["name"]
             if bind_poses is not None and len(bind_poses) == len(joints):
                 skin["inverseBindMatrices"] = self.gltf.add_accessor(bind_poses, "MAT4", None)
             skins.append(skin)

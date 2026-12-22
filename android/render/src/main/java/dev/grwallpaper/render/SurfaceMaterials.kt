@@ -86,19 +86,80 @@ internal class OutlineSurface(private val instance: MaterialInstance, private va
 }
 
 internal class ToonSurface(private val instance: MaterialInstance, extras: MaterialExtras) : SurfaceMaterial {
+    val facing = extras.facing.takeIf { extras.isDetailedCharacter }
+    private val detailed = extras.isDetailedCharacter
+    private val shadowChannels = "_MUTLI_CHANEL_SHADOW_COLOR" in extras.keywords
     private val names = listOf("litColor", "firstShadowColor", "secondShadowColor")
     private val shades = listOf("_NoShadowColor", "_FirstShadowColor", "_SecondShadowColor")
         .map { extras.linearColor(it, ONE) }
+    private val channels = listOf("_NoShadowColor", "_FirstShadowColor", "_SecondShadowColor").map { name ->
+        List(4) { extras.linearColor(if (shadowChannels && it > 0) "$name$it" else name, ONE) }
+    }
     private val isSkin = extras.float("IF_GI_SKIN") > 0.1f
 
     override fun apply(look: SceneLook) {
         val global = if (isSkin) look.skinShades else look.shades
         names.forEachIndexed { index, name -> instance.setVector(name, multiply(shades[index], global[index])) }
+        if (detailed) {
+            CHANNEL_NAMES.forEachIndexed { index, name ->
+                instance.setChannels(name) { multiply(channels[index][it], global[index]) + 1f }
+            }
+        }
         instance.setVector("characterLight", look.characterLight)
         instance.setVector("lightDirection", look.characterDirection)
     }
 
     override fun project(camera: StageCamera) = instance.setStage(camera)
+
+    fun face(world: FloatArray) {
+        instance.setVector("faceAhead", normalize(floatArrayOf(world[4], world[5], world[6])))
+        instance.setVector("faceSide", normalize(floatArrayOf(world[8], world[9], world[10])))
+    }
+
+    private companion object {
+        val CHANNEL_NAMES = listOf("litChannels", "firstShadowChannels", "secondShadowChannels")
+    }
+}
+
+internal class SparkleSurface(private val instance: MaterialInstance, extras: MaterialExtras) : SurfaceMaterial {
+    private val speed = extras.float("_ShiningSpeed") / UNITY_TIME_SCALE
+    private var drift = 0f
+
+    init {
+        val (scaleX, scaleY, offsetX, offsetY) = extras.transform("_MainTex").toList()
+        val color = extras.linearColor("_Color", ONE)
+        val intensity = extras.float("_Intensity", 1f)
+        instance.setParameter("tiling", scaleX, scaleY, offsetX, offsetY)
+        instance.setVector("tint", FloatArray(3) { color[it] * intensity }, extras.alpha("_Color", 0f))
+        instance.setParameter(
+            "shine",
+            extras.float("_MaxBrightness", 1f),
+            extras.float("_Power", 1f),
+            extras.float("_Atten"),
+            max(extras.float("_AttenSmooth"), 0.001f),
+        )
+        instance.setParameter("drift", 0f)
+    }
+
+    override fun apply(look: SceneLook) = instance.setVector("lightDirection", look.characterDirection)
+
+    override fun project(camera: StageCamera) = instance.setStage(camera)
+
+    override fun animate(seconds: Float) {
+        drift = (drift + speed * seconds) % DRIFT_PERIOD
+        instance.setParameter("drift", drift)
+    }
+
+    private companion object {
+        const val UNITY_TIME_SCALE = 20f
+        const val DRIFT_PERIOD = 1f
+    }
+}
+
+internal fun MaterialInstance.setChannels(name: String, value: (Int) -> FloatArray) {
+    val values = FloatArray(16)
+    repeat(4) { value(it).copyInto(values, it * 4) }
+    setParameter(name, MaterialInstance.FloatElement.FLOAT4, values, 0, 4)
 }
 
 private fun MaterialInstance.setStage(camera: StageCamera) {

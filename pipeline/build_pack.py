@@ -96,6 +96,11 @@ SCENE_FLOATS = {
 }
 SCENE_COLORS = ("_EmissionColor", "_SpecularColor", "_CubemapColor", "_BloomModColor", "_Wind_Dir")
 INDEX_TYPES = {5121: "<u1", 5123: "<u2", 5125: "<u4"}
+CHANNEL_KEYWORDS = {"_MUTLI_CHANEL_SKIN", "_MUTLI_CHANEL_SHADOW_COLOR"}
+DETAIL_TEXTURES = ("_PBRMask", "_DetailMap")
+SECOND_UV_KEYWORDS = {"_MASK_UV2", "_ALBEDO_DETAIL", *CHANNEL_KEYWORDS}
+LAYER_SUFFIXES = ("OL", "SK")
+SPARKLE_SHADER = "XCharacter/CharacterSparkle"
 SCENE_UNLOCK_CONDITION = "11117"
 MUSIC_BITRATE = "128k"
 VOICE_BITRATE = "48k"
@@ -179,6 +184,45 @@ class PackBuilder:
                 material["emissiveTexture"] = {"index": textures[ramp]}
                 material["emissiveFactor"] = [1, 1, 1]
                 material["extras"]["ramp"] = ramp
+            if "XCharacter/Character-" in material["extras"].get("shader", ""):
+                self.assign_character_textures(material, textures, ramp)
+            elif material["extras"].get("shader") == SPARKLE_SHADER:
+                material["alphaMode"] = "BLEND"
+                pbr.get("baseColorTexture", {}).pop("extensions", None)
+                material["extras"]["transforms"] = material["extras"]["textureTransforms"]
+
+    def assign_character_textures(self, material, textures, ramp):
+        detail = next((textures[k] for k in DETAIL_TEXTURES if k in textures), None)
+        if detail is not None:
+            material["occlusionTexture"] = {"index": detail}
+        matcap = textures.get("_MatCapTex") if ramp != "_MatCapTex" else None
+        reflection = textures.get("_CubeMap", matcap)
+        if reflection is not None:
+            material.setdefault("extensions", {})["KHR_materials_clearcoat"] = {
+                "clearcoatFactor": 1,
+                "clearcoatTexture": {"index": reflection},
+            }
+            self.use_extension("KHR_materials_clearcoat")
+        if SECOND_UV_KEYWORDS & set(material["extras"]["keywords"]):
+            material["pbrMetallicRoughness"]["baseColorTexture"]["texCoord"] = 0
+            slot = material.get("emissiveTexture") or material["pbrMetallicRoughness"].get("metallicRoughnessTexture")
+            slot["texCoord"] = 1
+
+    def assign_channels(self):
+        for mesh in self.doc["meshes"]:
+            for primitive in mesh["primitives"]:
+                attributes = dict(primitive["attributes"])
+                channels = attributes.pop("TEXCOORD_2", None)
+                keywords = self.doc["materials"][primitive["material"]]["extras"].get("keywords", [])
+                if channels is not None and CHANNEL_KEYWORDS & set(keywords):
+                    attributes["TEXCOORD_1"] = channels
+                primitive["attributes"] = attributes
+
+    def hide_nodes(self, names):
+        for node in self.doc["nodes"]:
+            if node["name"] in names:
+                node.pop("mesh", None)
+                node.pop("skin", None)
 
     def assign_effect_textures(self, material, textures):
         pbr = material["pbrMetallicRoughness"]
@@ -504,17 +548,29 @@ class PackBuilder:
         shutil.copyfile(self.export_dir / name, self.staging / target)
         return target
 
-    def add_outlines(self):
+    def drop_unused(self):
+        meshes = sorted({node["mesh"] for node in self.doc["nodes"] if "mesh" in node})
+        self.doc["meshes"] = [self.doc["meshes"][index] for index in meshes]
+        for node in self.doc["nodes"]:
+            if "mesh" in node:
+                node["mesh"] = meshes.index(node["mesh"])
+        primitives = [primitive for mesh in self.doc["meshes"] for primitive in mesh["primitives"]]
+        materials = sorted({primitive["material"] for primitive in primitives})
+        self.doc["materials"] = [self.doc["materials"][index] for index in materials]
+        for primitive in primitives:
+            primitive["material"] = materials.index(primitive["material"])
+
+    def add_layers(self):
         by_name = {m.get("name"): i for i, m in enumerate(self.doc.get("materials", []))}
         added = 0
         for mesh in self.doc["meshes"]:
             for primitive in list(mesh["primitives"]):
                 name = self.doc["materials"][primitive["material"]].get("name")
-                outline = by_name.get(f"{name}OL")
-                if outline is None:
-                    continue
-                mesh["primitives"].append({**primitive, "material": outline})
-                added += 1
+                for suffix in LAYER_SUFFIXES:
+                    layer = by_name.get(f"{name}{suffix}")
+                    if layer is not None:
+                        mesh["primitives"].append({**primitive, "material": layer})
+                        added += 1
         return added
 
     def texture_slots(self):
@@ -850,6 +906,22 @@ def reaction_trigger(row):
     return {"type": kind, "value": int(row["ConditionParam"] or 0), "weight": int(row["Weight"] or 1)}
 
 
+def hidden_nodes(tables, model, animations):
+    table = tables_root(tables) / "client/ui/uimodelboneactive.csv"
+    if not table.exists():
+        return set()
+    hidden = {
+        row["ActionId"]: {value for key, value in row.items() if key.startswith("HideNodes") and value}
+        for row in read_rows(table)
+        if row["ModelName"].lower() == model.lower() and row["ActionId"] in animations
+    }
+    always = set.intersection(*hidden.values()) if hidden else set()
+    changing = set().union(*hidden.values()) - always
+    if changing:
+        print(f"Shown in some animations and hidden in others: {', '.join(sorted(changing))}", file=sys.stderr)
+    return always
+
+
 def character_metadata(tables, character_id, lang):
     tables = tables_root(tables)
     characters = {r["Id"]: r for r in read_rows(tables / "share/character/character.csv")}
@@ -862,7 +934,7 @@ def character_metadata(tables, character_id, lang):
     reactions = []
     seen = {}
     for row in read_rows(tables / "client/signboard/signboardfeedback.csv"):
-        if row["RoleId"] != str(character_id):
+        if row["RoleId"] != str(character_id) or (row.get("UnlockCondition[0]") or "0") != "0":
             continue
         key = (row["ActionId"], row["CvId"])
         trigger = reaction_trigger(row)
@@ -919,8 +991,11 @@ def build_character(args):
         placements = character_placements(args.tables, args.character_id, pathlib.PurePosixPath(prefab).stem)
         builder.assign_material_textures()
         builder.separate_color_and_data()
-        outlines = builder.add_outlines()
         animations = [a["name"] for a in builder.doc.get("animations", [])]
+        builder.hide_nodes(hidden_nodes(args.tables, pathlib.PurePosixPath(prefab).stem, animations))
+        builder.assign_channels()
+        layers = builder.add_layers()
+        builder.drop_unused()
         model = builder.pack_model(CHARACTER_GEOMETRY_FLAGS, ["-tu"])
         thumb = builder.thumbnail(args.thumb)
 
@@ -954,7 +1029,7 @@ def build_character(args):
             "springs": exported.get("springs"),
         }
         output = write_pack(staging, manifest, pathlib.Path(args.output) / f"character-{args.character_id}.grpack")
-    print(f"{outlines} outline primitive(s) added", file=sys.stderr)
+    print(f"{layers} outline and sparkle primitive(s) added", file=sys.stderr)
     if missing_voices:
         print(f"{missing_voices} reaction(s) have no voice file", file=sys.stderr)
     return output, manifest

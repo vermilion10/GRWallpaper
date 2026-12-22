@@ -43,6 +43,8 @@ internal class MaterialExtras private constructor(source: JsonObject) {
         source.list("secondLightmapTransform").floats().takeIf { it.size == 4 } ?: identityTransform
     val windLimits = source.list("windLimits").floats().takeIf { it.size == 2 }
     val ramp = source.primitive("ramp")?.contentOrNull
+    val facing = source.primitive("facing")?.contentOrNull
+    val isDetailedCharacter = keywords.any { it in DETAIL_KEYWORDS }
     val waterPlane = water.list("plane").floats().takeIf { it.size == 4 }?.toFloatArray()
     val waterDepthArea = water.list("depthArea").floats().takeIf { it.size == 4 }?.toFloatArray() ?: noDepthArea
     val waterMirrors = water.primitive("mirror")?.booleanOrNull ?: false
@@ -90,6 +92,16 @@ internal class MaterialExtras private constructor(source: JsonObject) {
     fun scroll(texture: String): List<Float>? = scrolls.list(texture).floats().takeIf { it.size == 2 }
 
     companion object {
+        private val DETAIL_KEYWORDS = setOf(
+            "_PBR",
+            "_SKIN_VERTEX_COLOR",
+            "_MUTLI_CHANEL_SKIN",
+            "_MUTLI_CHANEL_SHADOW_COLOR",
+            "_MASK_UV2",
+            "_ALBEDO_DETAIL",
+            "_SHADOW_OBJECT_SPACE_NORMAL_MAP",
+        )
+
         fun parse(text: String?) = MaterialExtras(parseObject(text))
     }
 }

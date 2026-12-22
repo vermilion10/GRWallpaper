@@ -9,6 +9,9 @@ from UnityPy.helpers.ResourceReader import get_resource_data
 SKY_WIDTH = 4096
 SKY_LOWEST_PITCH = -20.0
 ENVIRONMENT_FACE = 128
+REFLECTION_LEVELS = 7
+REFLECTION_WIDTH = 256
+SRGB_COLOR_SPACE = 1
 ENVIRONMENT_LEVELS = 6
 FACE_AXES = (
     ((1, 0, 0), (0, 0, -1), (0, -1, 0)),
@@ -186,6 +189,24 @@ def sky_panorama(texture):
         colors = sample_faces(faces, -gltf_x, np.full(SKY_WIDTH, np.sin(angle)), gltf_z)
         image[row] = np.clip(np.round(colors[:, :3]), 0, 255)
     return Image.fromarray(image, "RGB")
+
+
+def reflection_atlas(texture):
+    levels = min(texture.m_MipCount, REFLECTION_LEVELS)
+    azimuth = (np.arange(REFLECTION_WIDTH) + 0.5) / REFLECTION_WIDTH * 2 * np.pi - np.pi
+    pitch = np.pi / 2 - (np.arange(REFLECTION_WIDTH // 2) + 0.5) / REFLECTION_WIDTH * 2 * np.pi
+    azimuth, pitch = np.meshgrid(azimuth, pitch)
+    x, y, z = np.sin(azimuth) * np.cos(pitch), np.sin(pitch), -np.cos(azimuth) * np.cos(pitch)
+    rows = []
+    for level in range(REFLECTION_LEVELS):
+        faces = decode_cubemap(texture, min(level, levels - 1)).astype(np.float64) / 255.0
+        if texture.m_ColorSpace == SRGB_COLOR_SPACE:
+            faces[..., :3] = np.where(faces[..., :3] <= 0.04045, faces[..., :3] / 12.92, ((faces[..., :3] + 0.055) / 1.055) ** 2.4)
+        faces[..., :3] *= faces[..., 3:]
+        light = np.clip(sample_faces(faces, -x, y, z)[..., :3], 0.0, 1.0)
+        peak = np.maximum(light.max(axis=-1, keepdims=True), 1e-4)
+        rows.append(np.sqrt(np.concatenate([light / peak, peak], axis=-1)))
+    return Image.fromarray(np.round(np.concatenate(rows) * 255).astype(np.uint8), "RGBA")
 
 
 def environment_atlas(texture):

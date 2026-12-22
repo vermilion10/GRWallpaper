@@ -61,7 +61,8 @@ internal class GrMaterialProvider(
             name == "water" -> configureWater(instance, parsed)
             name == "outline" -> configureOutline(instance, parsed)
             name.startsWith("effect") -> configureEffect(instance, parsed, key)
-            name.startsWith("toon") -> configureToon(instance, parsed)
+            name == "sparkle" -> configureSparkle(instance, parsed)
+            name.startsWith("toon") -> configureToon(instance, parsed, key)
             else -> configureScene(instance, parsed)
         }
         if (name in TWO_SIDED && key.doubleSided) {
@@ -98,7 +99,11 @@ internal class GrMaterialProvider(
         extras.shader.startsWith("XWater/") -> "water"
         extras.shader == "XCharacter/Outline" -> "outline"
         extras.shader == "XEffect/Effect" -> if (extras.float("_DstBlend") == 1f) "effect_add" else "effect_blend"
-        "XCharacter" in extras.shader -> if (key.alphaMode == ALPHA_BLEND) "toon_blend" else "toon_opaque"
+        extras.shader == "XCharacter/CharacterSparkle" -> "sparkle"
+        "XCharacter" in extras.shader -> {
+            val variant = if (extras.isDetailedCharacter) "toon_detailed" else "toon"
+            if (key.alphaMode == ALPHA_BLEND) "${variant}_blend" else "${variant}_opaque"
+        }
         key.alphaMode == ALPHA_BLEND -> "scene_blend"
         key.alphaMode == ALPHA_MASK -> "scene_masked"
         else -> "scene_opaque"
@@ -173,8 +178,83 @@ internal class GrMaterialProvider(
         created += OutlineSurface(instance, OUTLINE_WIDTH * extras.float("_XCharOutlineWidth", 1f))
     }
 
-    private fun configureToon(instance: MaterialInstance, extras: MaterialExtras) {
-        configureTextures(instance, "baseColorMap", "metallicRoughnessMap", "emissiveMap")
+    private fun configureSparkle(instance: MaterialInstance, extras: MaterialExtras) {
+        listOf("baseColorUvMatrix", "metallicRoughnessUvMatrix").forEach { instance.setMatrix(it, IDENTITY) }
+        listOf("baseColorMap", "metallicRoughnessMap").forEach { instance.setParameter(it, white, sampler) }
+        created += SparkleSurface(instance, extras)
+    }
+
+    private fun configureDetails(instance: MaterialInstance, extras: MaterialExtras, key: MaterialKey) {
+        fun use(keyword: String) = if (keyword in extras.keywords) 1f else 0f
+        fun flag(name: String) = if (extras.float(name) > 0.1f) 1f else 0f
+        val skinChannels = use("_MUTLI_CHANEL_SKIN") > 0f
+        val intensities = extras.vector("_MutliSkinIntensity", FULL)
+        val rates = extras.vector("_MutliSkinRate", FULL)
+        instance.setChannels("skinChannels") { channel ->
+            val color = extras.linearColor(if (skinChannels) "_SkinColor${channel + 1}" else "_SkinColor", ONE)
+            val intensity = if (skinChannels) intensities[channel] else extras.float("_SkinIntensity", 1f)
+            val rate = if (skinChannels) rates[channel] else extras.float("_SkinRate")
+            floatArrayOf(color[0] * intensity, color[1] * intensity, color[2] * intensity, rate * flag("IF_SKIN"))
+        }
+        instance.setParameter(
+            "softness",
+            if (flag("IF_SMOOTH_SHADOW") > 0f) extras.float("_SmoothFactor") else 0f,
+            max(extras.float("_SpecularSmoothFactor"), 0.0001f),
+            if (flag("IF_SPECULAR_SHADOW_INTENSITY") > 0f) extras.float("_SpecularShadowIntensity", 1f) else 1f,
+            extras.float("IF_MAIN_ALPHA_FOR_SHADOWMASK"),
+        )
+        instance.setParameter(
+            "channelUse",
+            use("_MASK_UV2"),
+            use("_ALBEDO_DETAIL"),
+            use("_MUTLI_CHANEL_SKIN"),
+            use("_MUTLI_CHANEL_SHADOW_COLOR"),
+        )
+        instance.setParameter(
+            "vertexUse",
+            use("_SKIN_VERTEX_COLOR"),
+            use("_VERTEX_COLOR"),
+            use("_SHADOW_OBJECT_SPACE_NORMAL_MAP"),
+            extras.float("IF_SHADOW_OBJECT_SPACE_NORMAL_MAP_Y"),
+        )
+        instance.setParameter(
+            "metal",
+            extras.float("_MetallicMapScale", 1f),
+            extras.float("_RoughnessMapScale", 1f),
+            extras.float("_AOScale", 1f),
+            extras.float("_PBRRate", 1f) * use("_PBR"),
+        )
+        instance.setVector(
+            "metalSpecular",
+            extras.linearColor("_PBRSpecularColor", ONE),
+            extras.float("_PBRSpecularIntensity", 1f),
+        )
+        instance.setVector(
+            "reflection",
+            scaledColor(extras, "_CubemapColor", ONE, extras.float("_CubemapIntensity", 1f)),
+            if (key.hasClearCoatTexture) use("_PBR") else 0f,
+        )
+        instance.setParameter(
+            "matcapShape",
+            if (key.hasClearCoatTexture) use("_USE_MATCAP") else 0f,
+            extras.float("_MatCapYScale", 1f),
+            extras.float("_MatcapMask"),
+            extras.float("_MapCapShadowStrength"),
+        )
+        instance.setVector("faceAhead", floatArrayOf(0f, 1f, 0f))
+        instance.setVector("faceSide", floatArrayOf(0f, 0f, 1f))
+    }
+
+    private fun configureToon(instance: MaterialInstance, extras: MaterialExtras, key: MaterialKey) {
+        configureTextures(
+            instance,
+            "baseColorMap",
+            "metallicRoughnessMap",
+            "emissiveMap",
+            "occlusionMap",
+            "clearCoatMap",
+        )
+        if (extras.isDetailedCharacter) configureDetails(instance, extras, key)
         instance.setParameter(
             "shadowThresholds",
             extras.float("_FirstShadow", 0.51f),
@@ -233,8 +313,9 @@ internal class GrMaterialProvider(
         const val ALPHA_BLEND = 2
         const val OUTLINE_WIDTH = 0.0014f
         val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+        val FULL = floatArrayOf(1f, 1f, 1f, 1f)
         val IDENTITY_TRANSFORM = List(16) { if (it % 5 == 0) 1f else 0f }
-        val TWO_SIDED = setOf("scene_opaque", "scene_masked", "scene_blend", "toon_opaque", "toon_blend")
+        val TWO_SIDED = setOf("scene_opaque", "scene_masked", "scene_blend", "toon_opaque", "toon_blend", "toon_detailed_opaque", "toon_detailed_blend")
         val EFFECT_MAPS = listOf("baseColorMap", "normalMap", "metallicRoughnessMap", "emissiveMap", "occlusionMap")
         val EFFECT_MATRICES = listOf(
             "baseColorUvMatrix",

@@ -16,6 +16,9 @@ internal class PackModel(
     private val emitters: List<ParticleEmitter>,
 ) {
     private val effects = surfaces.filterIsInstance<EffectSurface>().associateBy { it.materialName }
+    val faces = surfaces.filterIsInstance<ToonSurface>().mapNotNull { surface ->
+        surface.facing?.let { surface to asset.getFirstEntityByName(it) }
+    }
     val water = surfaces.filterIsInstance<WaterSurface>()
 
     private var batches: List<ParticleBatch> = emptyList()

@@ -8,7 +8,7 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 
 - Real-time 3D scenes with their baked lighting, rendered natively with [Filament](https://github.com/google/filament)
 - Atmosphere from the original scene data: sky, distance and height fog, reflections, color grading, bloom, drifting mist, light shafts, waterfalls, rippling water with mirrored scenery, leaves and birds
-- A 3D assistant character with idle animations, touch reactions, voice lines, and hair and clothes that move with them
+- 3D assistant characters with toon shading, metal and sparkle effects, idle animations, touch reactions, voice lines, and hair and clothes that move with them
 - Scene states switched by tilting the phone, day/night variants and optional scene music
 - Home-screen parallax and gyroscope camera sway
 - Material 3 Expressive app for browsing, previewing and customizing scenes and assistants
@@ -74,7 +74,7 @@ Export the stage: the camera that frames the character and the point it stands o
 uv run pipeline/export_stage.py path/to/decrypted uimodelphotograph.prefab --output out/stage.json
 ```
 
-Bundle an export into a `.grpack`. Scene objects are merged by material with their lightmap placement baked in, and hidden objects are left out. Meshes are compressed with [gltfpack](https://github.com/zeux/meshoptimizer). Names, states, subtitles, voice cues, scene music and per-character camera and position adjustments come from the game tables:
+Bundle an export into a `.grpack`. Scene objects are merged by material with their lightmap placement baked in, and hidden objects are left out. Character parts that the game hides in its lobby are left out too. Meshes are compressed with [gltfpack](https://github.com/zeux/meshoptimizer). Names, states, subtitles, voice cues, scene music and per-character camera and position adjustments come from the game tables:
 
 ```bash
 uv run pipeline/build_pack.py scene --export out/scene --tables path/to/tables --scene-id 14000018 --audio path/to/music/wavs --stage out/stage.json --thumb preview.png --gltfpack path/to/gltfpack --compress-textures --output packs

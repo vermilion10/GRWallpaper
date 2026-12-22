@@ -37,6 +37,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
     private var clip: ClipPlayback? = null
     private var springs: SpringBones? = null
     private var idleTime = 0f
+    private val jointWorld = FloatArray(16)
 
     private val stateBlend = StateBlend()
 
@@ -253,6 +254,11 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         }
         springs?.simulate(delta)
         animator.updateBoneMatrices()
+        model.surfaces.forEach { it.animate(delta) }
+        val transforms = engine.transformManager
+        model.faces.forEach { (surface, joint) ->
+            if (transforms.hasComponent(joint)) surface.face(transforms.getWorldTransform(transforms.getInstance(joint), jointWorld))
+        }
     }
 
     private fun placeCharacter() {

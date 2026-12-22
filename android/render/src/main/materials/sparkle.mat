@@ -1,0 +1,65 @@
+material {
+    name : grsparkle,
+    shadingModel : unlit,
+    ${BLENDING}
+    doubleSided : false,
+    depthWrite : false,
+    flipUV : false,
+    requires : [ uv0, tangents ],
+    variables : [ stagePosition ],
+    variantFilter : [ fog, vsm, ssr, stereo ],
+    parameters : [
+    { type : mat3, name : baseColorUvMatrix, precision : high },
+    { type : mat3, name : metallicRoughnessUvMatrix },
+    { type : float4, name : baseColorFactor },
+    { type : float3, name : emissiveFactor },
+    { type : float, name : metallicFactor },
+    { type : float, name : roughnessFactor },
+    { type : float, name : normalScale },
+    { type : float, name : aoStrength },
+    { type : float, name : clearCoatFactor },
+    { type : float, name : clearCoatRoughnessFactor },
+    { type : mat4, name : clipFromStage, precision : high },
+    { type : float4, name : stageEye, precision : high },
+    { type : float4, name : tiling, precision : high },
+    { type : float4, name : tint },
+    { type : float4, name : shine },
+    { type : float, name : drift, precision : high },
+    { type : float3, name : lightDirection },
+    { type : sampler2d, name : baseColorMap },
+    { type : sampler2d, name : metallicRoughnessMap }
+    ]
+}
+
+vertex {
+    void projectFromStage(inout MaterialVertexInputs material, highp vec4 position) {
+        highp vec4 clip = materialParams.clipFromStage * position;
+        clip.z = 0.5 * clip.w + 0.5 * materialParams.stageEye.w;
+        material.worldPosition = getWorldFromClipMatrix() * clip;
+    }
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 position = getUserWorldFromWorldMatrix() * material.worldPosition;
+        material.stagePosition = position;
+        projectFromStage(material, position);
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 uv = getUV0();
+        highp vec2 at = vec2(uv.x, 1.0 - uv.y) * materialParams.tiling.xy + materialParams.tiling.zw;
+        highp vec2 first = vec2(at.x, at.y + materialParams.drift);
+        highp vec2 second = vec2(at.x * 1.4 + materialParams.drift, at.y * 1.4);
+        float glitter = texture(materialParams_baseColorMap, vec2(first.x, 1.0 - first.y)).r;
+        glitter *= texture(materialParams_baseColorMap, vec2(second.x, 1.0 - second.y)).r;
+        glitter = pow(max(glitter * materialParams.shine.x, 0.00001), materialParams.shine.y);
+        glitter *= texture(materialParams_metallicRoughnessMap, uv).r;
+        float facing = dot(getWorldNormalVector(), materialParams.lightDirection);
+        float light = mix(materialParams.shine.z, 1.0, smoothstep(-materialParams.shine.w, materialParams.shine.w, facing));
+        float alpha = saturate(glitter * materialParams.tint.a) * light;
+        if (alpha < 0.1) discard;
+        material.baseColor = vec4(min(materialParams.tint.rgb * glitter * light, vec3(30.0)), alpha);
+    }
+}

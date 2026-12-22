@@ -202,6 +202,9 @@ class SceneExporter:
         self.texture_cache[key] = (index, file_name, str(texture.m_TextureFormat))
         return self.texture_cache[key]
 
+    def export_reflection(self, pointer):
+        return None
+
     def texture_info(self, envs, name, extra=None):
         entry = envs.get(name)
         if entry is None:
@@ -271,7 +274,7 @@ class SceneExporter:
         for name, entry in envs.items():
             if name in ("_MainTex", "_BaseMap", "_BumpMap") or not entry.m_Texture:
                 continue
-            exported = self.export_texture(entry.m_Texture)
+            exported = self.export_texture(entry.m_Texture) or self.export_reflection(entry.m_Texture)
             if exported:
                 extra_textures[name] = exported[0]
         gltf_material["extras"] = {
@@ -325,6 +328,9 @@ class SceneExporter:
                 uv = np.asarray(source, dtype=np.float32)[:, :2].copy()
                 uv[:, 1] = 1.0 - uv[:, 1]
                 attributes[f"TEXCOORD_{slot}"] = self.gltf.add_accessor(uv, "VEC2", ARRAY_BUFFER)
+                if slot == 1 and len(source[0]) == 4:
+                    channels = np.asarray(source, dtype=np.float32)[:, 2:4].copy()
+                    attributes["TEXCOORD_2"] = self.gltf.add_accessor(channels, "VEC2", ARRAY_BUFFER)
         if handler.m_Colors and len(handler.m_Colors) == count:
             colors = np.asarray(handler.m_Colors, dtype=np.float32)[:, :4]
             if colors.max() > 1.0:

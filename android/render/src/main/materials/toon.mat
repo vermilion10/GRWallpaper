@@ -4,7 +4,7 @@ material {
     ${BLENDING}
     doubleSided : false,
     flipUV : false,
-    requires : [ uv0, tangents ],
+    requires : [ ${ATTRIBUTES} ],
     variables : [ stagePosition ],
     variantFilter : [ fog, vsm, ssr, stereo ],
     parameters : [
@@ -39,10 +39,25 @@ material {
     { type : float, name : bloom },
     { type : float3, name : characterLight },
     { type : float3, name : lightDirection },
+    { type : "float4[4]", name : skinChannels },
+    { type : "float4[4]", name : litChannels },
+    { type : "float4[4]", name : firstShadowChannels },
+    { type : "float4[4]", name : secondShadowChannels },
+    { type : float4, name : softness },
+    { type : float4, name : channelUse },
+    { type : float4, name : vertexUse },
+    { type : float4, name : metal, precision : high },
+    { type : float4, name : metalSpecular },
+    { type : float4, name : reflection },
+    { type : float4, name : matcapShape },
+    { type : float3, name : faceAhead },
+    { type : float3, name : faceSide },
     { type : sampler2d, name : baseColorMap },
     { type : sampler2d, name : normalMap },
     { type : sampler2d, name : metallicRoughnessMap },
-    { type : sampler2d, name : emissiveMap }
+    { type : sampler2d, name : emissiveMap },
+    { type : sampler2d, name : occlusionMap },
+    { type : sampler2d, name : clearCoatMap }
     ]
 }
 
@@ -66,12 +81,152 @@ fragment {
         return smoothstep(edge - width, edge + width, value);
     }
 
+#if ${DETAILED}
+    float softStep(float edge, float value, float softness) {
+        float width = max(max(fwidth(value) * 0.7, softness), 0.0005);
+        return saturate((value - edge) / (2.0 * width) + 0.5);
+    }
+
+    int channelOf(float value) {
+        return int(clamp(ceil(value * 4.0) - 1.0, 0.0, 3.0));
+    }
+
+    vec3 reflected(vec3 direction, float level) {
+        const float LEVELS = 7.0;
+        const float ROWS = 128.0;
+        highp vec2 at = vec2(atan(direction.x, -direction.z) / 6.2831853 + 0.5, acos(clamp(direction.y, -1.0, 1.0)) / 3.1415927);
+        at.y = clamp(at.y, 0.5 / ROWS, 1.0 - 0.5 / ROWS);
+        float lower = min(floor(level), LEVELS - 1.0);
+        float upper = min(lower + 1.0, LEVELS - 1.0);
+        vec4 a = textureLod(materialParams_clearCoatMap, vec2(at.x, (at.y + lower) / LEVELS), 0.0);
+        vec4 b = textureLod(materialParams_clearCoatMap, vec2(at.x, (at.y + upper) / LEVELS), 0.0);
+        vec3 sharp = a.rgb * a.a;
+        vec3 blurred = b.rgb * b.a;
+        return mix(sharp * sharp, blurred * blurred, saturate(level - lower)) * 6.0;
+    }
+
+    vec3 metallicSurface(vec3 albedo, vec4 surface, vec3 n, vec3 v, vec3 l) {
+        float metallic = surface.g * materialParams.metal.x;
+        highp float roughness = surface.r * materialParams.metal.y;
+        float occlusion = 1.0 + (surface.b - 1.0) * materialParams.metal.z;
+        float nov = saturate(dot(n, v));
+        vec3 f0 = mix(vec3(0.04), albedo, metallic) * materialParams.metalSpecular.rgb;
+        vec3 diffuse = albedo * 0.96 * (1.0 - metallic);
+
+        highp float a = max(roughness * roughness, 0.002);
+        highp float noh = saturate(dot(n, normalize(l + v)));
+        highp float falloff = (noh * a * a - noh) * noh + 1.00001;
+        float lobe = min(a * a * 0.3183099 / (falloff * falloff), 60.0) * materialParams.metalSpecular.a;
+
+        vec4 r = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+        float edge = min(r.x * r.x, exp2(-9.28 * nov)) * r.x + r.y;
+        vec2 scale = vec2(-1.04, 1.04) * edge + r.zw;
+        vec3 specular = f0 * scale.x + saturate(f0.g * 50.0) * scale.y;
+        vec3 mirrored = vec3(0.0);
+        if (materialParams.reflection.a > 0.5) {
+            float level = roughness * (1.7 - 0.7 * roughness) * 8.0;
+            mirrored = specular * reflected(reflect(-v, n), level) * materialParams.reflection.rgb;
+        }
+        vec3 surfaceColor = (diffuse + mirrored) * occlusion + (specular * lobe + mirrored) * saturate(dot(n, l));
+        return mix(albedo, surfaceColor, surface.a * materialParams.metal.w);
+    }
+
+    void detailed(inout MaterialInputs material, highp vec2 uv) {
+        highp vec2 second = getUV1();
+        highp vec2 maskUv = mix(uv, second, materialParams.channelUse.x);
+        vec4 base = texture(materialParams_baseColorMap, uv);
+        vec4 mask = texture(materialParams_metallicRoughnessMap, maskUv);
+        vec4 vertexColor = getColor();
+        vec3 n = getWorldNormalVector();
+        highp vec3 toCamera = materialParams.stageEye.xyz - variable_stagePosition.xyz;
+        vec3 v = normalize(toCamera);
+        vec3 l = materialParams.lightDirection;
+        float halfLambert = dot(n, l) * 0.5 + 0.5;
+        float shade = mix(mask.g, base.a, materialParams.softness.w);
+
+        vec3 plain = base.rgb;
+        if (materialParams.channelUse.y > 0.5) {
+            vec4 overlay = texture(materialParams_occlusionMap, second);
+            plain = mix(plain, pow(overlay.rgb, vec3(2.2)), overlay.a);
+        }
+        vec3 albedo = plain;
+        if (materialParams.metal.w > 0.0) {
+            albedo = metallicSurface(plain, texture(materialParams_occlusionMap, uv), n, v, l);
+        }
+
+        if (materialParams.vertexUse.z > 0.5) {
+            vec2 facing = mask.ba * 2.0 - 1.0;
+            if (dot(materialParams.faceSide, l) <= 0.0) {
+                facing = texture(materialParams_metallicRoughnessMap, vec2(1.0 - maskUv.x, maskUv.y)).ba * 2.0 - 1.0;
+                facing.x = -facing.x;
+            }
+            facing.y = mix(1.0, facing.y, materialParams.vertexUse.w);
+            facing = normalize(facing);
+            vec3 direction = normalize(materialParams.faceAhead * facing.y + materialParams.faceSide * facing.x);
+            halfLambert = dot(direction.xz, normalize(l.xz)) * 0.5 + 0.5;
+            mask.ba = vec2(0.0);
+        }
+
+        int skinChannel = channelOf(second.x * materialParams.channelUse.z);
+        vec4 skin = materialParams.skinChannels[skinChannel];
+        float skinAmount = skin.a * mix(1.0, vertexColor.r, materialParams.vertexUse.x);
+        if (skinAmount > 0.0) {
+            float row = mix(0.5, (float(skinChannel) + 0.5) * 0.25, materialParams.channelUse.z);
+            vec3 ramp = textureLod(materialParams_emissiveMap, vec2(clamp(halfLambert, 0.004, 0.996), 1.0 - row), 0.0).rgb;
+            albedo = mix(albedo, albedo * ramp * skin.rgb, skinAmount);
+        }
+
+        int shadeChannel = channelOf(second.y * materialParams.channelUse.w);
+        vec3 litColor = materialParams.litChannels[shadeChannel].rgb;
+        vec3 firstColor = materialParams.firstShadowChannels[shadeChannel].rgb;
+        vec3 secondColor = materialParams.secondShadowChannels[shadeChannel].rgb;
+        float threshold = shade > 0.5 ? shade * 1.2 - 0.1 : shade * 1.25 - 0.12;
+        float lit = softStep(materialParams.shadowThresholds.x, (threshold + halfLambert) * 0.5, materialParams.softness.x);
+        float mid = softStep(materialParams.shadowThresholds.y, (shade + halfLambert) * 0.5, 0.0);
+        float deep = 1.0 - step(0.1, shade);
+        vec3 tone = mix(mix(firstColor, litColor, lit), mix(secondColor, firstColor, mid), deep);
+        float shadowed = max(1.0 - lit, deep);
+
+        float noh = max(saturate(dot(n, normalize(l + v))), 0.0001);
+        float gloss = mask.r + pow(noh, materialParams.specular.a) - 1.0 - materialParams.softness.y;
+        float glint = saturate(gloss / max(materialParams.softness.y, max(fwidth(gloss), 0.0005)));
+        glint *= mix(1.0, materialParams.softness.z, step(0.0001, shadowed));
+        vec3 color = albedo * tone + albedo * mask.b * materialParams.specular.rgb * glint;
+
+        float rim = smoothstep(materialParams.rimRange.x, materialParams.rimRange.y, 1.0 - saturate(dot(n, v)));
+        float near = 1.0 - materialParams.rimColor.a * smoothstep(materialParams.rimRange.z, materialParams.rimRange.w, dot(toCamera, toCamera));
+        color += materialParams.rimColor.rgb * rim * saturate(dot(n, l)) * near * mix(1.0, vertexColor.a, materialParams.vertexUse.y);
+
+        if (materialParams.matcapShape.x > 0.5) {
+            vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), v));
+            vec2 viewNormal = vec2(dot(n, side), mix(dot(n, cross(v, side)), n.y, materialParams.matcapShape.y));
+            vec3 sheen = texture(materialParams_clearCoatMap, normalize(viewNormal) * vec2(0.5, -0.5) + 0.5).rgb;
+            sheen = pow(sheen, vec3(2.2)) * mix(1.0, mask.r, materialParams.matcapShape.z);
+            color += sheen * (1.0 - materialParams.matcapShape.w * (1.0 - lit));
+        }
+
+        color *= materialParams.characterLight;
+        color += plain * materialParams.emission.rgb * mask.a;
+        color *= materialParams.bloomTint;
+        float bloom = mix(base.a, 1.0, materialParams.softness.w) * materialParams.bloom;
+        bloom += mix(materialParams.bloom, materialParams.emission.a, mask.a);
+#if defined(BLEND_MODE_TRANSPARENT) || defined(BLEND_MODE_CUSTOM)
+        material.baseColor = vec4(color * base.a, base.a);
+#else
+        material.baseColor = vec4(color, bloom);
+#endif
+    }
+#endif
+
     void material(inout MaterialInputs material) {
         highp vec2 uv = getUV0();
         material.normal = texture(materialParams_normalMap, uv).xyz * 2.0 - 1.0;
         material.normal.xy *= materialParams.normalScale;
         prepareMaterial(material);
 
+#if ${DETAILED}
+        detailed(material, uv);
+#else
         vec4 base = texture(materialParams_baseColorMap, uv);
         vec4 mask = texture(materialParams_metallicRoughnessMap, uv);
         vec3 n = getWorldNormalVector();
@@ -115,6 +270,7 @@ fragment {
         material.baseColor = vec4(color * base.a, base.a);
 #else
         material.baseColor = vec4(color, bloom);
+#endif
 #endif
     }
 }

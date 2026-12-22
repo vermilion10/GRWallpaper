@@ -71,6 +71,7 @@ abstract class CompileMaterials @Inject constructor(private val exec: ExecOperat
 val opaque = "blending : opaque,"
 val layered = "blending : custom, blendFunction : { srcRGB : one, srcA : srcAlpha, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },"
 
+val unbloomed = "blending : custom, blendFunction : { srcRGB : one, srcA : zero, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },"
 val alphaBlend = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : srcAlpha, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },"
 val additive = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : srcAlpha, dstRGB : one, dstA : one },"
 
@@ -82,8 +83,11 @@ val compileMaterials = tasks.register<CompileMaterials>("compileMaterials") {
             "scene_opaque" to "scene.mat|BLENDING=$opaque|CUTOUT=;",
             "scene_masked" to "scene.mat|BLENDING=$opaque|CUTOUT=if (base.a < materialParams.cutoff) discard;",
             "scene_blend" to "scene.mat|BLENDING=$layered|CUTOUT=;",
-            "toon_opaque" to "toon.mat|BLENDING=$opaque",
-            "toon_blend" to "toon.mat|BLENDING=$layered",
+            "toon_opaque" to "toon.mat|BLENDING=$opaque|DETAILED=0|ATTRIBUTES=uv0, tangents",
+            "toon_blend" to "toon.mat|BLENDING=$unbloomed|DETAILED=0|ATTRIBUTES=uv0, tangents",
+            "toon_detailed_opaque" to "toon.mat|BLENDING=$opaque|DETAILED=1|ATTRIBUTES=uv0, uv1, tangents, color",
+            "toon_detailed_blend" to "toon.mat|BLENDING=$unbloomed|DETAILED=1|ATTRIBUTES=uv0, uv1, tangents, color",
+            "sparkle" to "sparkle.mat|BLENDING=$alphaBlend",
             "effect_blend" to "effect.mat|BLENDING=$alphaBlend",
             "effect_add" to "effect.mat|BLENDING=$additive",
             "outline" to "outline.mat",
