@@ -1,6 +1,7 @@
 package dev.grwallpaper.render
 
 import android.opengl.Matrix
+import dev.grwallpaper.packs.CharacterPosition
 import dev.grwallpaper.packs.PackCamera
 import kotlin.math.hypot
 import kotlin.math.tan
@@ -14,6 +15,7 @@ internal class StageCamera {
         private set
 
     private var lens = PackCamera()
+    private var position = CharacterPosition()
     private var horizontalSway = 0f
     private var verticalSway = 0f
     private var aspect = 1f
@@ -22,6 +24,11 @@ internal class StageCamera {
 
     fun setLens(settings: PackCamera) {
         lens = settings
+        update()
+    }
+
+    fun setPosition(value: CharacterPosition) {
+        position = value
         update()
     }
 
@@ -46,7 +53,7 @@ internal class StageCamera {
         val clipY = m[1] * worldX + m[5] * worldY + m[9] * worldZ + m[13]
         val screenX = (clipX / w + 1f) * 0.5f * width
         val screenY = (1f - clipY / w) * 0.5f * height
-        return hypot(screenX - x, screenY - y) <= radius / (w * outlineScale) * height * 0.5f
+        return hypot(screenX - x, screenY - y) <= radius * position.scale / (w * outlineScale) * height * 0.5f
     }
 
     private fun update() {
@@ -65,6 +72,12 @@ internal class StageCamera {
         )
         Matrix.perspectiveM(projection, 0, lens.fov, aspect, lens.near, lens.far)
         Matrix.multiplyMM(clipFromWorld, 0, projection, 0, view, 0)
+        repeat(4) { column ->
+            val row = column * 4
+            val w = clipFromWorld[row + 3]
+            clipFromWorld[row] = clipFromWorld[row] * position.scale + position.x * w
+            clipFromWorld[row + 1] = clipFromWorld[row + 1] * position.scale + position.y * w
+        }
     }
 }
 

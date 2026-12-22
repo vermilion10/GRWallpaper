@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.grwallpaper.packs.CharacterPositions
 import dev.grwallpaper.packs.PackType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -31,6 +32,7 @@ data class WallpaperSettings(
     val music: Boolean = false,
     val musicVolume: Float = 0.6f,
     val packs: PackSelection = PackSelection(),
+    val characterPositions: Map<String, CharacterPositions> = emptyMap(),
 )
 
 private val Context.wallpaperPreferences: DataStore<Preferences> by preferencesDataStore("wallpaper")
@@ -50,6 +52,7 @@ class WallpaperSettingsStore(context: Context) {
                 music = stored[MUSIC] ?: defaults.music,
                 musicVolume = stored[MUSIC_VOLUME] ?: defaults.musicVolume,
                 packs = PackSelection(stored[SCENE_ID], stored[CHARACTER_ID], stored[LIBRARY_REVISION] ?: 0),
+                characterPositions = CharacterPositions.decode(stored[CHARACTER_POSITIONS]),
             )
         }
         .distinctUntilChanged()
@@ -67,6 +70,9 @@ class WallpaperSettingsStore(context: Context) {
     suspend fun setMusic(value: Boolean) = set(MUSIC, value)
 
     suspend fun setMusicVolume(value: Float) = set(MUSIC_VOLUME, value)
+
+    suspend fun setCharacterPositions(value: Map<String, CharacterPositions>) =
+        set(CHARACTER_POSITIONS, CharacterPositions.encode(value))
 
     suspend fun selectPack(type: PackType, id: String) =
         set(if (type == PackType.SCENE) SCENE_ID else CHARACTER_ID, id)
@@ -89,6 +95,7 @@ class WallpaperSettingsStore(context: Context) {
         val MUSIC_VOLUME = floatPreferencesKey("music_volume")
         val SCENE_ID = stringPreferencesKey("scene_id")
         val CHARACTER_ID = stringPreferencesKey("character_id")
+        val CHARACTER_POSITIONS = stringPreferencesKey("character_positions")
         val LIBRARY_REVISION = intPreferencesKey("library_revision")
     }
 }

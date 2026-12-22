@@ -4,11 +4,14 @@ import android.content.Context
 import android.view.Surface
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
+import com.google.android.filament.Fence
 import com.google.android.filament.SwapChain
 import com.google.android.filament.Texture
 import com.google.android.filament.gltfio.AssetLoader
 import com.google.android.filament.gltfio.Gltfio
 import com.google.android.filament.gltfio.ResourceLoader
+import dev.grwallpaper.packs.CharacterPosition
+import dev.grwallpaper.packs.CharacterPositions
 import dev.grwallpaper.packs.LoadedPack
 import dev.grwallpaper.packs.PackCamera
 import dev.grwallpaper.packs.PackManifest
@@ -28,6 +31,8 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
     private val assetLoader = AssetLoader(engine, provider, EntityManager.get())
     private val queue = ArrayDeque<LoadedPack>()
 
+    private val undrawn = mutableListOf<PackManifest>()
+    private var firstFrame: FirstFrame? = null
     private var loading: LoadingModel? = null
     private var sceneModel: PackModel? = null
     private var characterModel: PackModel? = null
@@ -45,6 +50,13 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         set(value) {
             field = value
             springs?.breeze = value
+        }
+
+    var characterPositions: Map<String, CharacterPositions> = emptyMap()
+        set(value) {
+            if (field == value) return
+            field = value
+            placeCharacter()
         }
 
     var onModelReady: ((PackManifest) -> Unit)? = null
@@ -130,6 +142,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         waterMirror.resize(width, height)
         stageCamera.resize(width, height)
         placeCharacter()
+        springs?.reset()
     }
 
     fun render(frameTimeNanos: Long) {
@@ -137,6 +150,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         val delta = min(elapsed, MAX_FRAME_SECONDS)
         lastFrameNanos = frameTimeNanos
         updateLoading()
+        reportDrawn()
         if (stateBlend.advance(delta)) updateLook()
         sceneModel?.animate(delta, stateBlend.target, sceneLayer.particleCamera)
         updateAnimation(delta)
@@ -146,11 +160,13 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
             renderer.render(sceneLayer.view)
             postProcessor.render(renderer)
             renderer.endFrame()
+            watchFirstFrame()
         }
     }
 
     fun destroy() {
         detachSurface()
+        firstFrame?.let { engine.destroyFence(it.fence) }
         loading?.let(::cancel)
         listOfNotNull(sceneModel, characterModel).forEach(::destroyModel)
         waterMirror.destroy()
@@ -211,9 +227,24 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         }
         updateLook()
         placeCharacter()
+        springs?.reset()
         model.addTo(engine, sceneLayer.scene)
         model.settle(stateBlend.target)
-        onModelReady?.invoke(model.manifest)
+        undrawn += model.manifest
+    }
+
+    private fun watchFirstFrame() {
+        if (undrawn.isEmpty() || firstFrame != null) return
+        firstFrame = FirstFrame(engine.createFence(), undrawn.toList())
+        undrawn.clear()
+    }
+
+    private fun reportDrawn() {
+        val frame = firstFrame ?: return
+        if (frame.fence.wait(Fence.Mode.FLUSH, 0L) == Fence.FenceStatus.TIMEOUT_EXPIRED) return
+        engine.destroyFence(frame.fence)
+        firstFrame = null
+        frame.models.forEach { onModelReady?.invoke(it) }
     }
 
     private fun cancel(pending: LoadingModel) {
@@ -271,6 +302,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         val stage = sceneModel?.manifest?.stage ?: return
         val placement = character.manifest.placements.let { if (portrait) it.portrait else it.landscape }
         val override = placement.camera
+        val position = characterPositions[character.manifest.id]?.get(portrait) ?: CharacterPosition()
         stageCamera.setLens(
             if (override == null) {
                 stage.camera
@@ -283,13 +315,15 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
                 )
             },
         )
+        stageCamera.setPosition(position)
         character.project(stageCamera)
         val transforms = engine.transformManager
-        transforms.setTransform(transforms.getInstance(character.asset.root), stageMatrix(stage, placement))
-        springs?.reset()
+        transforms.setTransform(transforms.getInstance(character.asset.root), stageMatrix(stage, placement, position.turn))
     }
 
     private class LoadingModel(val model: PackModel, val loader: ResourceLoader)
+
+    private class FirstFrame(val fence: Fence, val models: List<PackManifest>)
 
     private class ClipPlayback(val index: Int, val duration: Float, var time: Float = 0f)
 

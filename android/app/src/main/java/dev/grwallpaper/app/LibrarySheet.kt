@@ -159,7 +159,7 @@ fun LibrarySheet(
     }
 }
 
-private fun List<LibraryItem>.chosen(id: String?) = firstOrNull { it.manifest.id == id } ?: firstOrNull()
+internal fun List<LibraryItem>.chosen(id: String?) = firstOrNull { it.manifest.id == id } ?: firstOrNull()
 
 @Composable
 private fun SectionTitle(text: String) = Text(

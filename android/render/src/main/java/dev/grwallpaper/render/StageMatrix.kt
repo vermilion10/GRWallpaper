@@ -4,9 +4,11 @@ import android.opengl.Matrix
 import dev.grwallpaper.packs.PackPlacement
 import dev.grwallpaper.packs.PackStage
 
-internal fun stageMatrix(stage: PackStage, placement: PackPlacement): FloatArray {
+internal fun stageMatrix(stage: PackStage, placement: PackPlacement, turnDegrees: Float = 0f): FloatArray {
     val stand = rotationMatrix(stage.rotation).withTranslation(stage.position)
-    val offset = axesMatrix(placement.forward, placement.up, placement.scale).withTranslation(placement.position)
+    val axis = normalize(placement.up.toFloatArray())
+    val forward = rotate(placement.forward.toFloatArray(), axis, Math.toRadians(turnDegrees.toDouble()).toFloat()).toList()
+    val offset = axesMatrix(forward, placement.up, placement.scale).withTranslation(placement.position)
     return FloatArray(16).also { Matrix.multiplyMM(it, 0, stand, 0, offset, 0) }
 }
 

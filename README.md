@@ -11,12 +11,13 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 - 3D assistant characters with toon shading, metal and sparkle effects, idle animations, touch reactions, voice lines, and hair and clothes that move with them
 - Scene states switched by tilting the phone, day/night variants and optional scene music
 - Home-screen parallax and gyroscope camera sway
+- Assistant placement: drag to move, pinch to resize, and turn, saved for each assistant in portrait and landscape
 - Material 3 Expressive app for browsing, previewing and customizing scenes and assistants
 - Battery-aware rendering: stops when hidden, with 30/60 fps caps and a battery saver mode
 
 ## Status
 
-Early development. The asset pipeline builds scene and character packs. The app imports and manages packs, previews them in 3D and sets the live wallpaper, which has atmosphere effects, tilt-switched scene states, gyroscope sway, page parallax, tap reactions, voice lines, scene music, and hair and cloth movement. Character position controls are not available yet.
+Early development. The asset pipeline builds scene and character packs. The app imports and manages packs, previews them in 3D and sets the live wallpaper, which has atmosphere effects, tilt-switched scene states, gyroscope sway, page parallax, tap reactions, voice lines, scene music, and hair and cloth movement. The assistant can be moved, resized and turned.
 
 ## How it works
 

@@ -130,6 +130,7 @@ class GrWallpaperService : WallpaperService() {
             loop.frameRate = if (power.isPowerSaveMode) min(settings.frameRate, SAVER_FRAME_RATE) else settings.frameRate
             states.setMode(settings.sceneMode)
             loop.renderer.breeze = settings.breeze
+            loop.renderer.characterPositions = settings.characterPositions
             reactions?.voiceEnabled = settings.voice
             music.configure(settings)
             if (!settings.cameraSway) gyro.stop()

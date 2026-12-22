@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -38,11 +41,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import dev.grwallpaper.packs.CharacterPosition
+import dev.grwallpaper.packs.CharacterPositions
 import dev.grwallpaper.packs.PackLibrary
 import dev.grwallpaper.packs.PackType
 import dev.grwallpaper.render.GrSurfaceView
@@ -56,6 +62,7 @@ import dev.grwallpaper.wallpaper.WallpaperSettings
 import dev.grwallpaper.wallpaper.WallpaperSettingsStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -75,6 +82,9 @@ fun PreviewScreen() {
     var reading by remember { mutableStateOf(false) }
     var subtitle by remember { mutableStateOf("") }
     var sheetOpen by remember { mutableStateOf(false) }
+    var adjusting by remember { mutableStateOf(false) }
+    var portrait by remember { mutableStateOf(true) }
+    var positions by remember { mutableStateOf<Map<String, CharacterPositions>?>(null) }
     val reactions = remember { ReactionController(context, renderer) { subtitle = it.text } }
     val music = remember { SceneMusic(context) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { sources ->
@@ -105,6 +115,15 @@ fun PreviewScreen() {
 
     LaunchedEffect(settings.breeze) { renderer.breeze = settings.breeze }
 
+    LaunchedEffect(store) { positions = store.settings.first().characterPositions }
+
+    LaunchedEffect(positions) {
+        val latest = positions ?: return@LaunchedEffect
+        renderer.characterPositions = latest
+        delay(300)
+        store.setCharacterPositions(latest)
+    }
+
     LaunchedEffect(settings.frameRate) { surface.loop.frameRate = settings.frameRate }
 
     LaunchedEffect(subtitle) {
@@ -130,7 +149,23 @@ fun PreviewScreen() {
         onPauseOrDispose { gyro.stop() }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    val items = library.items
+    val character = items.orEmpty().filter { it.manifest.type == PackType.CHARACTER }
+        .chosen(settings.packs.characterId)?.manifest
+    val hasScene = items.orEmpty().any { it.manifest.type == PackType.SCENE }
+    val saved = character?.let { positions?.get(it.id) } ?: CharacterPositions()
+    val position = saved.get(portrait)
+    val move: (CharacterPosition) -> Unit = { next ->
+        character?.let { positions = positions.orEmpty() + (it.id to saved.with(portrait, next)) }
+    }
+    val finish: () -> Unit = {
+        adjusting = false
+        positions?.let { scope.launch { store.setCharacterPositions(it) } }
+    }
+
+    BackHandler(adjusting, finish)
+
+    Box(Modifier.fillMaxSize().onSizeChanged { portrait = it.height > it.width }) {
         AndroidView(factory = { surface }, modifier = Modifier.fillMaxSize(), onRelease = { it.loop.release() })
         Box(
             Modifier.fillMaxSize().pointerInput(reactions) {
@@ -140,7 +175,7 @@ fun PreviewScreen() {
                 }
             },
         )
-        val items = library.items
+        if (adjusting && character != null) AdjustGestures(character.name, position, move, Modifier.fillMaxSize())
         when {
             items == null || reading || loading.isNotEmpty() -> ContainedLoadingIndicator(Modifier.align(Alignment.Center))
             items.isEmpty() -> EmptyLibrary(
@@ -150,7 +185,7 @@ fun PreviewScreen() {
                 modifier = Modifier.align(Alignment.Center),
             )
         }
-        if (subtitle.isNotEmpty()) {
+        if (subtitle.isNotEmpty() && !adjusting) {
             Surface(
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -160,13 +195,25 @@ fun PreviewScreen() {
                 Text(subtitle, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), textAlign = TextAlign.Center)
             }
         }
-        if (!items.isNullOrEmpty()) {
+        if (adjusting && character != null) {
+            AdjustPanel(
+                name = character.name,
+                position = position,
+                onChange = move,
+                onDone = finish,
+                modifier = Modifier.align(if (portrait) Alignment.BottomCenter else Alignment.BottomEnd)
+                    .statusBarsPadding().navigationBarsPadding().padding(16.dp).widthIn(max = if (portrait) 420.dp else 320.dp),
+            )
+        } else if (!items.isNullOrEmpty()) {
             HorizontalFloatingToolbar(
                 expanded = true,
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
             ) {
                 TextButton(onClick = { sheetOpen = true }) { Text("Library") }
-                if (items.any { it.manifest.type == PackType.SCENE }) {
+                if (character != null && hasScene) {
+                    TextButton(onClick = { adjusting = true }) { Text("Adjust") }
+                }
+                if (hasScene) {
                     Button(onClick = { openWallpaperPicker(context) }) { Text("Set wallpaper") }
                 }
             }
