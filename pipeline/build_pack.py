@@ -8,6 +8,7 @@ import csv
 import json
 import pathlib
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -185,6 +186,13 @@ class PackBuilder:
         for material in self.doc.get("materials", []):
             textures = material.get("extras", {}).pop("textures", {})
             pbr = material.setdefault("pbrMetallicRoughness", {})
+            if material.get("extras", {}).get("prop"):
+                for slot in ("normalTexture", "occlusionTexture", "emissiveTexture"):
+                    material.pop(slot, None)
+                pbr.pop("metallicRoughnessTexture", None)
+                pbr.get("baseColorTexture", {}).pop("extensions", None)
+                material["extras"]["transforms"] = material["extras"].get("textureTransforms", {})
+                continue
             if material.get("extras", {}).get("shader") == EFFECT_SHADER:
                 self.assign_effect_textures(material, textures)
                 continue
@@ -561,6 +569,8 @@ class PackBuilder:
             self.doc["materials"][material]["extras"]["windLimits"] = [tallest, largest]
 
     def read_buffer(self, index):
+        if index == len(self.doc["buffers"]):
+            return bytes(self.baked)
         if index not in self.buffers:
             self.buffers[index] = (self.export_dir / self.doc["buffers"][index]["uri"]).read_bytes()
         return self.buffers[index]
@@ -721,6 +731,7 @@ class PackBuilder:
             self.doc.pop("images", None)
 
     def pack_model(self, geometry_flags, texture_flags):
+        poses = self.first_poses()
         self.prune_textures()
         flags = [*GLTFPACK_FLAGS, *geometry_flags]
         if self.compress_textures:
@@ -735,7 +746,20 @@ class PackBuilder:
             source = work / "model.gltf"
             source.write_text(json.dumps(self.doc), encoding="utf-8")
             self.run_gltfpack(source, self.staging / "model.glb", flags)
+        hold_constant_tracks(self.staging / "model.glb", poses)
         return "model.glb"
+
+    def first_poses(self):
+        poses = {}
+        for animation in self.doc.get("animations", []):
+            for channel in animation["channels"]:
+                path = channel["target"]["path"]
+                width = {"translation": 3, "rotation": 4, "scale": 3}.get(path)
+                if width:
+                    node = self.doc["nodes"][channel["target"]["node"]].get("name")
+                    output = animation["samplers"][channel["sampler"]]["output"]
+                    poses[animation["name"], node, path] = self.read_floats(output, width)[0].tolist()
+        return poses
 
     def thumbnail(self, image_path, width=640):
         if not image_path:
@@ -744,6 +768,62 @@ class PackBuilder:
         height = round(image.height * width / image.width)
         image.resize((width, height), Image.LANCZOS).save(self.staging / "thumb.webp", quality=88)
         return "thumb.webp"
+
+
+def hold_constant_tracks(path, poses):
+    data = path.read_bytes()
+    size = struct.unpack_from("<I", data, 12)[0]
+    doc = json.loads(data[20 : 20 + size])
+    binary = bytearray(data[28 + size :][: doc["buffers"][0]["byteLength"]]) if doc.get("buffers") else bytearray()
+    accessors = doc.get("accessors", [])
+
+    def add(values, kind):
+        binary.extend(bytes(-len(binary) % 4))
+        packed = np.array(values, dtype=np.float32)
+        doc["bufferViews"].append({"buffer": 0, "byteOffset": len(binary), "byteLength": packed.nbytes})
+        binary.extend(packed.tobytes())
+        accessors.append(
+            {
+                "bufferView": len(doc["bufferViews"]) - 1,
+                "componentType": 5126,
+                "count": len(values),
+                "type": kind,
+                "min": packed.reshape(len(values), -1).min(axis=0).tolist(),
+                "max": packed.reshape(len(values), -1).max(axis=0).tolist(),
+            }
+        )
+        return len(accessors) - 1
+
+    held = 0
+    for animation in doc.get("animations", []):
+        moving = [s for s in animation["samplers"] if accessors[s["input"]]["count"] > 1]
+        ends = [accessors[s["input"]]["max"][0] for s in moving if "max" in accessors[s["input"]]]
+        times = None
+        for channel in animation["channels"]:
+            sampler = animation["samplers"][channel["sampler"]]
+            if accessors[sampler["input"]]["count"] > 1:
+                continue
+            node = doc["nodes"][channel["target"]["node"]].get("name")
+            pose = poses.get((animation["name"], node, channel["target"]["path"]))
+            if pose is None:
+                continue
+            if times is None:
+                times = add([0.0, max(ends, default=1.0)], "SCALAR")
+            animation["samplers"].append(
+                {"input": times, "output": add([pose, pose], f"VEC{len(pose)}"), "interpolation": "LINEAR"}
+            )
+            channel["sampler"] = len(animation["samplers"]) - 1
+            held += 1
+    if not held:
+        return
+    binary.extend(bytes(-len(binary) % 4))
+    doc["buffers"][0]["byteLength"] = len(binary)
+    text = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+    text += b" " * (-len(text) % 4)
+    header = struct.pack("<4sII", b"glTF", 2, 28 + len(text) + len(binary))
+    path.write_bytes(
+        header + struct.pack("<I4s", len(text), b"JSON") + text + struct.pack("<I4s", len(binary), b"BIN\0") + binary
+    )
 
 
 def relative_transform(first, second):
@@ -1152,6 +1232,7 @@ def build_character(args):
             "placements": placements,
             "reactions": reactions,
             "springs": exported.get("springs"),
+            "props": exported.get("props") or [],
         }
         output = write_pack(staging, manifest, pathlib.Path(args.output) / f"character-{args.character_id}.grpack")
     print(f"{layers} outline and sparkle primitive(s) added", file=sys.stderr)
@@ -1180,7 +1261,7 @@ def main():
             command.add_argument("--character-id", required=True)
             command.add_argument("--voices", help="Audio output directory of pgrasset extract (holds <lang>/<sheet>/<cue>.wav)")
             command.add_argument("--lang", default="ja", choices=sorted(LANGUAGE_COLUMNS))
-            command.add_argument("--idle", default="UiStand1")
+            command.add_argument("--idle", default="StandAct0101")
     args = parser.parse_args()
     output, manifest = (build_scene if args.kind == "scene" else build_character)(args)
     summary = {k: v for k, v in manifest.items() if k in ("type", "id", "name", "model", "states", "animations")}
