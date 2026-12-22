@@ -4,9 +4,9 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.media.MediaDataSource
 import android.media.MediaPlayer
 import android.util.Log
+import java.nio.ByteBuffer
 
 internal class VoicePlayer(context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -37,7 +37,7 @@ internal class VoicePlayer(context: Context) {
             stop()
             true
         }
-        next.setDataSource(MemorySource(voice))
+        next.setDataSource(BufferSource(ByteBuffer.wrap(voice)))
         next.prepareAsync()
     }
 
@@ -46,18 +46,5 @@ internal class VoicePlayer(context: Context) {
         player = null
         current.release()
         audio.abandonAudioFocusRequest(focus)
-    }
-
-    private class MemorySource(private val bytes: ByteArray) : MediaDataSource() {
-        override fun getSize() = bytes.size.toLong()
-
-        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-            if (position >= bytes.size) return -1
-            val count = minOf(size, bytes.size - position.toInt())
-            bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + count)
-            return count
-        }
-
-        override fun close() = Unit
     }
 }

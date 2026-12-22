@@ -32,7 +32,7 @@ data class PackManifest(
     val skyFromWorld: List<Float>? = null,
     val postProcess: PackPostProcess? = null,
     val effects: String? = null,
-    val bgm: String? = null,
+    val music: PackMusic? = null,
     val voiceLanguage: String? = null,
     val animations: PackAnimations = PackAnimations(),
     val reactions: List<PackReaction> = emptyList(),
@@ -53,6 +53,9 @@ data class PackManifest(
         }
     }
 }
+
+@Serializable
+data class PackMusic(val file: String, val name: String = "")
 
 private val WHITE = listOf(1f, 1f, 1f, 1f)
 

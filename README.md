@@ -16,7 +16,7 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 
 ## Status
 
-Early development. The asset pipeline builds scene and character packs. The app imports and manages packs, previews them in 3D and sets the live wallpaper, which has atmosphere effects, tilt-switched scene states, gyroscope sway, page parallax, tap reactions, voice lines, and hair and cloth movement. Character position controls and scene music are not available yet.
+Early development. The asset pipeline builds scene and character packs. The app imports and manages packs, previews them in 3D and sets the live wallpaper, which has atmosphere effects, tilt-switched scene states, gyroscope sway, page parallax, tap reactions, voice lines, scene music, and hair and cloth movement. Character position controls are not available yet.
 
 ## How it works
 
@@ -74,10 +74,10 @@ Export the stage: the camera that frames the character and the point it stands o
 uv run pipeline/export_stage.py path/to/decrypted uimodelphotograph.prefab --output out/stage.json
 ```
 
-Bundle an export into a `.grpack`. Scene objects are merged by material with their lightmap placement baked in, and hidden objects are left out. Meshes are compressed with [gltfpack](https://github.com/zeux/meshoptimizer). Names, states, subtitles, voice cues and per-character camera and position adjustments come from the game tables:
+Bundle an export into a `.grpack`. Scene objects are merged by material with their lightmap placement baked in, and hidden objects are left out. Meshes are compressed with [gltfpack](https://github.com/zeux/meshoptimizer). Names, states, subtitles, voice cues, scene music and per-character camera and position adjustments come from the game tables:
 
 ```bash
-uv run pipeline/build_pack.py scene --export out/scene --tables path/to/tables --scene-id 14000018 --stage out/stage.json --thumb preview.png --gltfpack path/to/gltfpack --compress-textures --output packs
+uv run pipeline/build_pack.py scene --export out/scene --tables path/to/tables --scene-id 14000018 --audio path/to/music/wavs --stage out/stage.json --thumb preview.png --gltfpack path/to/gltfpack --compress-textures --output packs
 uv run pipeline/build_pack.py character --export out/character --tables path/to/tables --character-id 1021001 --voices path/to/voice/wavs --gltfpack path/to/gltfpack --compress-textures --output packs
 ```
 
@@ -110,6 +110,7 @@ Tap **Library** to choose the scene and assistant, remove packs and change setti
 | --- | --- |
 | Scene state | Keeps one state, or switches when you tilt the device sideways and returns to the first state after a minute |
 | Frame rate | 30 or 60 fps. Battery Saver limits the wallpaper to 30 fps |
+| Music | Plays the scene's own track and continues where it left off. Off by default. Stays quiet while another app plays audio, on the lock screen, and while the device is on silent or vibrate |
 | Voice lines | Plays a voice line with each reaction. Always quiet while the device is on silent or vibrate |
 | Camera sway | Moves the view as you tilt the device |
 | Breeze | Stirs hair and clothes while the assistant stands still |

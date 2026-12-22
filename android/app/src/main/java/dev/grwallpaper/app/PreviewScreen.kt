@@ -50,6 +50,7 @@ import dev.grwallpaper.wallpaper.GrWallpaperService
 import dev.grwallpaper.wallpaper.GyroTilt
 import dev.grwallpaper.wallpaper.PackSession
 import dev.grwallpaper.wallpaper.ReactionController
+import dev.grwallpaper.wallpaper.SceneMusic
 import dev.grwallpaper.wallpaper.SceneStateController
 import dev.grwallpaper.wallpaper.WallpaperSettings
 import dev.grwallpaper.wallpaper.WallpaperSettingsStore
@@ -75,6 +76,7 @@ fun PreviewScreen() {
     var subtitle by remember { mutableStateOf("") }
     var sheetOpen by remember { mutableStateOf(false) }
     val reactions = remember { ReactionController(context, renderer) { subtitle = it.text } }
+    val music = remember { SceneMusic(context) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { sources ->
         scope.launch {
             library.import(sources)
@@ -84,7 +86,7 @@ fun PreviewScreen() {
 
     LaunchedEffect(store) {
         renderer.onModelReady = { loading -= it.type }
-        val session = PackSession(packs, renderer, states, reactions) { type, pack ->
+        val session = PackSession(packs, renderer, states, reactions, music) { type, pack ->
             if (pack == null) loading -= type else loading[type] = Unit
         }
         store.settings.map { it.packs }.distinctUntilChanged().collect {
@@ -99,6 +101,8 @@ fun PreviewScreen() {
 
     LaunchedEffect(settings.voice) { reactions.voiceEnabled = settings.voice }
 
+    LaunchedEffect(settings.music, settings.musicVolume) { music.configure(settings) }
+
     LaunchedEffect(settings.breeze) { renderer.breeze = settings.breeze }
 
     LaunchedEffect(settings.frameRate) { surface.loop.frameRate = settings.frameRate }
@@ -112,7 +116,9 @@ fun PreviewScreen() {
     LifecycleResumeEffect(surface) {
         surface.loop.resume()
         states.start()
+        music.start()
         onPauseOrDispose {
+            music.stop()
             states.stop()
             reactions.stop()
             surface.loop.pause()
@@ -180,6 +186,8 @@ fun PreviewScreen() {
                 setVoice = { scope.launch { store.setVoice(it) } },
                 setCameraSway = { scope.launch { store.setCameraSway(it) } },
                 setBreeze = { scope.launch { store.setBreeze(it) } },
+                setMusic = { scope.launch { store.setMusic(it) } },
+                setMusicVolume = { scope.launch { store.setMusicVolume(it) } },
             ),
             onDismiss = { sheetOpen = false },
         )

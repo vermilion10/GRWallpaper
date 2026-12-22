@@ -13,6 +13,7 @@ class PackSession(
     private val renderer: GrRenderer,
     private val states: SceneStateController,
     private val reactions: ReactionController,
+    private val music: SceneMusic,
     private val onPack: suspend (PackType, LoadedPack?) -> Unit,
 ) {
     private val shown = mutableMapOf<PackType, String>()
@@ -31,7 +32,10 @@ class PackSession(
                 renderer.load(pack)
             }
             when (type) {
-                PackType.SCENE -> states.setRules(pack?.manifest?.stateSwitch)
+                PackType.SCENE -> {
+                    states.setRules(pack?.manifest?.stateSwitch)
+                    music.setScene(pack)
+                }
                 PackType.CHARACTER -> reactions.setCharacter(pack)
             }
             onPack(type, pack)

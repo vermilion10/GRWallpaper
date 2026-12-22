@@ -37,6 +37,7 @@ class GrWallpaperService : WallpaperService() {
             loop?.renderer?.setSceneState(index, immediately)
         }
 
+        private val music = SceneMusic(this@GrWallpaperService)
         private var loop: RenderLoop? = null
         private var reactions: ReactionController? = null
         private var settings = WallpaperSettings()
@@ -59,7 +60,7 @@ class GrWallpaperService : WallpaperService() {
             }
             scope.launch {
                 val library = PackLibrary(this@GrWallpaperService)
-                val session = PackSession(library, loop.renderer, states, reactions) { type, pack ->
+                val session = PackSession(library, loop.renderer, states, reactions, music) { type, pack ->
                     if (type == PackType.SCENE) {
                         colors = withContext(Dispatchers.Default) { paletteOf(pack) }
                         notifyColorsChanged()
@@ -76,11 +77,13 @@ class GrWallpaperService : WallpaperService() {
                 if (settings.cameraSway) gyro.start()
                 states.start()
                 loop.resume()
+                music.start()
             } else {
                 loop.pause()
                 gyro.stop()
                 states.stop()
                 reactions?.stop()
+                music.stop()
             }
         }
 
@@ -116,6 +119,7 @@ class GrWallpaperService : WallpaperService() {
             states.stop()
             reactions?.stop()
             reactions = null
+            music.stop()
             loop?.release()
             loop = null
             super.onDestroy()
@@ -127,6 +131,7 @@ class GrWallpaperService : WallpaperService() {
             states.setMode(settings.sceneMode)
             loop.renderer.breeze = settings.breeze
             reactions?.voiceEnabled = settings.voice
+            music.configure(settings)
             if (!settings.cameraSway) gyro.stop()
         }
 

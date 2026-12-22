@@ -19,7 +19,7 @@ class PackArchive(file: File) : Closeable {
     }
 
     fun requireComplete() =
-        (listOf(manifest.model) + listOfNotNull(manifest.thumb, manifest.effects) + manifest.images + manifest.voiceFiles)
+        (listOf(manifest.model) + listOfNotNull(manifest.thumb, manifest.effects, manifest.music?.file) + manifest.images + manifest.voiceFiles)
             .forEach(::entry)
 
     fun readBytes(path: String): ByteArray = zip.getInputStream(entry(path)).use { it.readBytes() }

@@ -29,6 +29,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +39,7 @@ import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -65,6 +68,8 @@ class SheetActions(
     val setVoice: (Boolean) -> Unit,
     val setCameraSway: (Boolean) -> Unit,
     val setBreeze: (Boolean) -> Unit,
+    val setMusic: (Boolean) -> Unit,
+    val setMusicVolume: (Float) -> Unit,
 )
 
 @Composable
@@ -128,6 +133,10 @@ fun LibrarySheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
             )
+            scene?.manifest?.music?.let { music ->
+                SwitchRow("Music", "${music.name}. Stays quiet while other apps play audio", settings.music, actions.setMusic)
+                if (settings.music) VolumeRow("Music volume", settings.musicVolume, actions.setMusicVolume)
+            }
             SwitchRow("Voice lines", "Play when you tap the assistant", settings.voice, actions.setVoice)
             SwitchRow("Camera sway", "Move the view as you tilt the device", settings.cameraSway, actions.setCameraSway)
             SwitchRow("Breeze", "Stir hair and clothes while the assistant stands still", settings.breeze, actions.setBreeze)
@@ -242,6 +251,21 @@ private fun Choices(options: List<Pair<Int, String>>, selected: Int, onSelect: (
                 },
             ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
+    }
+}
+
+@Composable
+private fun VolumeRow(title: String, volume: Float, onChange: (Float) -> Unit) {
+    var level by remember { mutableFloatStateOf(volume) }
+    Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 8.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Slider(
+            value = level,
+            onValueChange = { level = it },
+            onValueChangeFinished = { onChange(level) },
+            valueRange = 0.1f..1f,
+            modifier = Modifier.semantics { contentDescription = title },
+        )
     }
 }
 

@@ -13,6 +13,7 @@ class LoadedPack(
     val effects: List<PackEmitter>,
     val thumbnail: ByteArray?,
     val voices: Map<String, ByteArray>,
+    val music: ByteBuffer?,
 )
 
 class PackEntry(val file: File, val manifest: PackManifest, val thumbnail: ByteArray?) {
@@ -40,6 +41,7 @@ class PackLibrary(val directory: File) {
             effects = manifest.effects?.let { PackEmitter.parse(archive.readBytes(it).decodeToString()) }.orEmpty(),
             thumbnail = entry.thumbnail,
             voices = manifest.voiceFiles.associateWith(archive::readBytes),
+            music = manifest.music?.let { archive.readBuffer(it.file) },
         )
     }
 

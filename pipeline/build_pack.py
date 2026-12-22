@@ -96,6 +96,9 @@ SCENE_FLOATS = {
 }
 SCENE_COLORS = ("_EmissionColor", "_SpecularColor", "_CubemapColor", "_BloomModColor", "_Wind_Dir")
 INDEX_TYPES = {5121: "<u1", 5123: "<u2", 5125: "<u4"}
+SCENE_UNLOCK_CONDITION = "11117"
+MUSIC_BITRATE = "128k"
+VOICE_BITRATE = "48k"
 RGBM = {"encoding": "rgbm", "scale": 34.493242, "exponent": 2.2}
 GLTFPACK_FLAGS = ["-cc", "-km", "-ke"]
 SCENE_GEOMETRY_FLAGS = ["-vpf", "-vp", "16", "-vtf", "-vt", "16", "-vn", "10"]
@@ -685,6 +688,7 @@ def build_scene(args):
         model = builder.pack_model(SCENE_GEOMETRY_FLAGS, ["-tu", "normal,attrib"])
         thumb = builder.thumbnail(args.thumb)
         names = meta["states"] or [meta["name"]]
+        music = pack_music(args, staging)
         states = []
         for index in range(max(set_count, len(settings), 1)):
             state = {
@@ -715,13 +719,40 @@ def build_scene(args):
             "lightmaps": {**RGBM, "count": set_count},
             "skyFromWorld": dome,
             "postProcess": post,
-            "bgm": None,
+            "music": music,
         }
         if builder.emitters:
             manifest["effects"] = "effects.json"
             (staging / "effects.json").write_text(json.dumps(builder.emitters, separators=(",", ":")), encoding="utf-8")
         output = write_pack(staging, manifest, pathlib.Path(args.output) / f"scene-{args.scene_id}.grpack")
     return output, manifest
+
+
+def scene_track(tables, scene_id):
+    albums = tables / "share/musicplayer/musicplayeralbum.csv"
+    if not albums.exists():
+        return None
+    unlocks = {
+        row["Id"]
+        for row in read_rows(tables / "share/condition/condition.csv")
+        if row["Type"] == SCENE_UNLOCK_CONDITION and row["Params[0]"] == str(scene_id)
+    }
+    return next((row for row in read_rows(albums) if row["ConditionId"] in unlocks), None)
+
+
+def pack_music(args, staging):
+    tables = tables_root(args.tables)
+    track = scene_track(tables, args.scene_id)
+    if track is None:
+        print("The tables link no music to this scene", file=sys.stderr)
+        return None
+    sheet, cue = cue_lookup(tables).get(track["CueId"], ("", ""))
+    source = find_audio(args.audio, {"sheet": sheet, "cue": cue} if cue else None)
+    if source is None:
+        print(f"{track['Name']} is not packed: {cue}.wav from {sheet} was not found in --audio", file=sys.stderr)
+        return None
+    encode_audio(source, staging / "music.ogg", MUSIC_BITRATE)
+    return {"file": "music.ogg", "name": track["Name"]}
 
 
 def cue_lookup(tables):
@@ -855,22 +886,22 @@ def character_metadata(tables, character_id, lang):
     return {"name": character["LogName"] or character["Name"], "reactions": reactions}
 
 
-def find_voice(voice_dir, source):
-    if not voice_dir or not source:
+def find_audio(audio_dir, source):
+    if not audio_dir or not source:
         return None
     sheet = pathlib.PurePosixPath(source["sheet"].replace("\\", "/"))
-    folder = pathlib.Path(voice_dir) / sheet.parent.name / sheet.stem
+    folder = pathlib.Path(audio_dir) / sheet.parent.name / sheet.stem
     candidate = folder / f"{source['cue']}.wav"
     if candidate.exists():
         return candidate
-    matches = sorted(pathlib.Path(voice_dir).rglob(f"{sheet.stem}/{source['cue']}.wav"))
+    matches = sorted(pathlib.Path(audio_dir).rglob(f"{sheet.stem}/{source['cue']}.wav"))
     return matches[0] if matches else None
 
 
-def encode_voice(source, target):
+def encode_audio(source, target, bitrate):
     target.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(source), "-c:a", "libopus", "-b:a", "48k", str(target)],
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(source), "-c:a", "libopus", "-b:a", bitrate, str(target)],
         capture_output=True,
         text=True,
     )
@@ -898,11 +929,11 @@ def build_character(args):
         for reaction in meta["reactions"]:
             if reaction["animation"] and reaction["animation"] not in animations:
                 reaction["animation"] = None
-            source = find_voice(args.voices, reaction.pop("source"))
+            source = find_audio(args.voices, reaction.pop("source"))
             if source is not None:
                 target = f"voice/{args.lang}/{reaction['cue']}.ogg"
                 if not (staging / target).exists():
-                    encode_voice(source, staging / target)
+                    encode_audio(source, staging / target, VOICE_BITRATE)
                 reaction["voice"] = target
             else:
                 reaction["voice"] = None
@@ -943,6 +974,7 @@ def main():
         if kind == "scene":
             command.add_argument("--scene-id", required=True)
             command.add_argument("--camera", default="CamFarMain")
+            command.add_argument("--audio", help="Audio output directory of pgrasset extract (holds <sheet>/<cue>.wav), for the scene's music")
             command.add_argument("--stage", required=True, help="Stage file written by export_stage.py")
         else:
             command.add_argument("--character-id", required=True)
