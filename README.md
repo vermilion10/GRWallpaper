@@ -16,7 +16,7 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 
 ## Status
 
-Early development. The asset pipeline builds scene and character packs, the app previews them in 3D, and the live wallpaper runs on the home screen with atmosphere effects, tilt-switched scene states, gyroscope sway, page parallax, tap reactions and voice lines. In-app pack import, further customization, scene music, water surfaces, and hair and cloth movement are not available yet.
+Early development. The asset pipeline builds scene and character packs. The app imports and manages packs, previews them in 3D and sets the live wallpaper, which has atmosphere effects, tilt-switched scene states, gyroscope sway, page parallax, tap reactions and voice lines. Character position controls, scene music, water surfaces, and hair and cloth movement are not available yet.
 
 ## How it works
 
@@ -92,18 +92,30 @@ cd android
 ./gradlew :app:assembleDebug
 ```
 
-Install the APK, then copy packs to the app's storage folder and open the app:
+Install the APK:
 
 ```bash
 adb install app/build/outputs/apk/debug/app-debug.apk
-adb push scene.grpack character.grpack /sdcard/Android/data/dev.grwallpaper/files/packs/
 ```
 
-The left button in the preview chooses the scene state: a fixed one, or **Tilt to switch**, which changes state when you tilt the phone sideways and returns to the first state after a minute.
+## Using the app
 
-Tap the assistant, in the app or on an empty spot of the home screen over them, to play a reaction with a voice line. Several quick taps trigger a different reaction. The **Voice on** button turns voice lines off and on; they also stay quiet while the phone is on silent or vibrate.
+1. Copy your `.grpack` files to the device, for example to the Downloads folder.
+2. Open GRWallpaper, tap **Import packs** and select them. You can pick several at once. Importing a newer build of a pack replaces the old one.
+3. Tap **Set wallpaper**.
 
-Tap **Set wallpaper** in the app to apply it. The wallpaper renders at 30 fps and stops while it is hidden or the screen is off.
+Tap **Library** to choose the scene and assistant, remove packs and change settings:
+
+| Setting | What it does |
+| --- | --- |
+| Scene state | Keeps one state, or switches when you tilt the device sideways and returns to the first state after a minute |
+| Frame rate | 30 or 60 fps. Battery Saver limits the wallpaper to 30 fps |
+| Voice lines | Plays a voice line with each reaction. Always quiet while the device is on silent or vibrate |
+| Camera sway | Moves the view as you tilt the device |
+
+The wallpaper picks up these changes without being set again. It stops rendering while it is hidden or the screen is off.
+
+Tap the assistant, in the app or on an empty spot of the home screen over them, to play a reaction. Several quick taps trigger a different one.
 
 ## Disclaimer
 

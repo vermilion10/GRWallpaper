@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package dev.grwallpaper.app
 
 import android.app.WallpaperManager
@@ -6,24 +8,27 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,7 +36,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -39,47 +43,62 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.grwallpaper.packs.PackLibrary
-import dev.grwallpaper.packs.PackManifest
 import dev.grwallpaper.packs.PackType
 import dev.grwallpaper.render.GrSurfaceView
 import dev.grwallpaper.wallpaper.GrWallpaperService
+import dev.grwallpaper.wallpaper.GyroTilt
+import dev.grwallpaper.wallpaper.PackSession
 import dev.grwallpaper.wallpaper.ReactionController
-import dev.grwallpaper.wallpaper.SceneMode
 import dev.grwallpaper.wallpaper.SceneStateController
 import dev.grwallpaper.wallpaper.WallpaperSettings
 import dev.grwallpaper.wallpaper.WallpaperSettingsStore
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun PreviewScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val library = remember { PackLibrary(context) }
+    val packs = remember { PackLibrary(context) }
     val store = remember { WallpaperSettingsStore(context) }
+    val library = remember { LibraryState(context, packs, store) }
     val settings by store.settings.collectAsState(WallpaperSettings())
     val surface = remember { GrSurfaceView(context) }
     val renderer = surface.loop.renderer
     val states = remember { SceneStateController(context, renderer::setSceneState) }
-    val loaded = remember { mutableStateMapOf<PackType, PackManifest>() }
-    var expected by remember { mutableStateOf<Int?>(null) }
+    val gyro = remember { GyroTilt(context) { horizontal, vertical -> renderer.setTilt(horizontal, vertical, 0f) } }
+    val loading = remember { mutableStateMapOf<PackType, Unit>() }
+    var reading by remember { mutableStateOf(false) }
     var subtitle by remember { mutableStateOf("") }
+    var sheetOpen by remember { mutableStateOf(false) }
     val reactions = remember { ReactionController(context, renderer) { subtitle = it.text } }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { sources ->
+        scope.launch {
+            library.import(sources)
+            if (library.failure != null && library.items?.isNotEmpty() == true) sheetOpen = true
+        }
+    }
 
-    LaunchedEffect(library) {
-        renderer.onModelReady = { loaded[it.type] = it }
-        val packs = withContext(Dispatchers.IO) { library.loadSelected() }
-        expected = packs.size
-        packs.forEach(renderer::load)
-        reactions.setCharacter(packs.firstOrNull { it.manifest.type == PackType.CHARACTER })
-        states.setRules(packs.firstOrNull { it.manifest.type == PackType.SCENE }?.manifest?.stateSwitch)
+    LaunchedEffect(store) {
+        renderer.onModelReady = { loading -= it.type }
+        val session = PackSession(packs, renderer, states, reactions) { type, pack ->
+            if (pack == null) loading -= type else loading[type] = Unit
+        }
+        store.settings.map { it.packs }.distinctUntilChanged().collect {
+            library.refresh()
+            reading = true
+            session.show(it)
+            reading = false
+        }
     }
 
     LaunchedEffect(settings.sceneMode) { states.setMode(settings.sceneMode) }
 
     LaunchedEffect(settings.voice) { reactions.voiceEnabled = settings.voice }
+
+    LaunchedEffect(settings.frameRate) { surface.loop.frameRate = settings.frameRate }
 
     LaunchedEffect(subtitle) {
         if (subtitle.isEmpty()) return@LaunchedEffect
@@ -97,57 +116,86 @@ fun PreviewScreen() {
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme()) {
-        Box(Modifier.fillMaxSize()) {
-            AndroidView(factory = { surface }, modifier = Modifier.fillMaxSize(), onRelease = { it.loop.release() })
-            Box(
-                Modifier.fillMaxSize().pointerInput(reactions) {
-                    detectTapGestures { reactions.tap(it.x, it.y) }
-                },
+    LifecycleResumeEffect(settings.cameraSway) {
+        if (settings.cameraSway) gyro.start()
+        onPauseOrDispose { gyro.stop() }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(factory = { surface }, modifier = Modifier.fillMaxSize(), onRelease = { it.loop.release() })
+        Box(
+            Modifier.fillMaxSize().pointerInput(reactions) {
+                detectTapGestures { reactions.tap(it.x, it.y) }
+            },
+        )
+        val items = library.items
+        when {
+            items == null || reading || loading.isNotEmpty() -> ContainedLoadingIndicator(Modifier.align(Alignment.Center))
+            items.isEmpty() -> EmptyLibrary(
+                importing = library.importing,
+                failure = library.failure,
+                onImport = { importer.launch(ANY_FILE) },
+                modifier = Modifier.align(Alignment.Center),
             )
-            when (expected) {
-                0 -> Text(
-                    text = "No packs found. Copy .grpack files to\n${library.directory}",
-                    color = Color.White,
-                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                )
-                loaded.size -> Unit
-                else -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-            }
-            if (subtitle.isNotEmpty()) {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                        .padding(start = 24.dp, end = 24.dp, bottom = 88.dp),
-                ) {
-                    Text(subtitle, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), textAlign = TextAlign.Center)
-                }
-            }
-            Row(
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+        }
+        if (subtitle.isNotEmpty()) {
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                    .padding(start = 24.dp, end = 24.dp, bottom = 104.dp),
             ) {
-                val names = loaded[PackType.SCENE]?.states.orEmpty().map { it.name }
-                if (names.size > 1) {
-                    val mode = settings.sceneMode.coerceAtMost(names.lastIndex)
-                    FilledTonalButton(onClick = {
-                        scope.launch { store.setSceneMode(if (mode == names.lastIndex) SceneMode.AUTO else mode + 1) }
-                    }) { Text(if (mode == SceneMode.AUTO) "Tilt to switch" else names[mode]) }
-                }
-                if (loaded[PackType.CHARACTER]?.reactions.orEmpty().any { it.voice != null }) {
-                    FilledTonalButton(onClick = { scope.launch { store.setVoice(!settings.voice) } }) {
-                        Text(if (settings.voice) "Voice on" else "Voice off")
-                    }
-                }
-                if (PackType.SCENE in loaded) {
+                Text(subtitle, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), textAlign = TextAlign.Center)
+            }
+        }
+        if (!items.isNullOrEmpty()) {
+            HorizontalFloatingToolbar(
+                expanded = true,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
+            ) {
+                TextButton(onClick = { sheetOpen = true }) { Text("Library") }
+                if (items.any { it.manifest.type == PackType.SCENE }) {
                     Button(onClick = { openWallpaperPicker(context) }) { Text("Set wallpaper") }
                 }
             }
         }
     }
+
+    if (sheetOpen) {
+        LibrarySheet(
+            library = library,
+            settings = settings,
+            actions = SheetActions(
+                import = { importer.launch(ANY_FILE) },
+                select = { scope.launch { store.selectPack(it.manifest.type, it.manifest.id) } },
+                remove = { scope.launch { library.remove(it) } },
+                setSceneMode = { scope.launch { store.setSceneMode(it) } },
+                setFrameRate = { scope.launch { store.setFrameRate(it) } },
+                setVoice = { scope.launch { store.setVoice(it) } },
+                setCameraSway = { scope.launch { store.setCameraSway(it) } },
+            ),
+            onDismiss = { sheetOpen = false },
+        )
+    }
 }
+
+@Composable
+private fun EmptyLibrary(importing: Boolean, failure: String?, onImport: () -> Unit, modifier: Modifier) {
+    Surface(modifier.padding(24.dp), shape = MaterialTheme.shapes.extraLarge) {
+        Column(
+            modifier = Modifier.padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text("No packs yet", style = MaterialTheme.typography.headlineSmall)
+            Text("Import a scene pack and a character pack (.grpack) to get started.", textAlign = TextAlign.Center)
+            failure?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+            if (importing) ContainedLoadingIndicator() else Button(onClick = onImport) { Text("Import packs") }
+        }
+    }
+}
+
+private val ANY_FILE = arrayOf("*/*")
 
 private fun openWallpaperPicker(context: Context) {
     val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(

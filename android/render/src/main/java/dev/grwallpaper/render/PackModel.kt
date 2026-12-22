@@ -30,8 +30,9 @@ internal class PackModel(
         }
         scene.addEntities(asset.renderableEntities)
         val materials = asset.instance.materialInstances.associateBy { it.name }
+        val scratch = ParticleScratch()
         batches = emitters.groupBy { it.materialName }.mapNotNull { (name, group) ->
-            materials[name]?.let { ParticleBatch(engine, group, it) }
+            materials[name]?.let { ParticleBatch(engine, group, it, scratch) }
         }
         scene.addEntities(batches.map { it.entity }.toIntArray())
     }

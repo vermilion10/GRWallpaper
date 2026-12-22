@@ -37,6 +37,11 @@ data class PackManifest(
     val animations: PackAnimations = PackAnimations(),
     val reactions: List<PackReaction> = emptyList(),
 ) {
+    val images: List<String>
+        get() = (states.mapNotNull { it.settings.environment?.image } + listOfNotNull(postProcess?.lut)).distinct()
+
+    val voiceFiles: List<String> get() = reactions.mapNotNull { it.voice }.distinct()
+
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
 

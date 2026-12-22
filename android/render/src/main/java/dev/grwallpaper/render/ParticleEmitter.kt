@@ -47,6 +47,7 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
 
     val materialName: String get() = source.material
     val verticesPerParticle: Int get() = corners.size / 3
+    val particleLimit: Int get() = source.maxParticles.coerceIn(1, PARTICLE_LIMIT)
 
     init {
         repeat(3) { axis ->
@@ -90,10 +91,10 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
         }
     }
 
-    fun write(target: FloatArray, start: Int, camera: ParticleCamera): Int {
+    fun write(target: FloatArray, start: Int, limit: Int, camera: ParticleCamera): Int {
         var cursor = start
         for (index in particles.indices) {
-            if (cursor + corners.size / 3 * FLOATS_PER_VERTEX > target.size) break
+            if (cursor + corners.size / 3 * FLOATS_PER_VERTEX > limit) break
             cursor = write(particles[index], target, cursor, camera)
         }
         return cursor
@@ -112,7 +113,7 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
         if (clock >= source.duration) clock -= source.duration
         while (pending >= 1f) {
             pending -= 1f
-            if (particles.size < min(source.maxParticles, PARTICLE_LIMIT)) particles += spawn()
+            if (particles.size < source.maxParticles && particles.size < PARTICLE_LIMIT) particles += spawn()
         }
     }
 

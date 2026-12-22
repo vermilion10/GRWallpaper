@@ -15,14 +15,13 @@ internal class ParticleBatch(
     private val engine: Engine,
     private val emitters: List<ParticleEmitter>,
     material: MaterialInstance,
+    private val scratch: ParticleScratch,
 ) {
     val entity = EntityManager.get().create()
     val materialName: String = emitters.first().materialName
 
-    private val capacity = min(emitters.sumOf { CAPACITY_PER_EMITTER * it.verticesPerParticle }, MAX_VERTICES)
-    private val buffers = List(BUFFERED_FRAMES) {
-        ByteBuffer.allocateDirect(capacity * STRIDE).order(ByteOrder.nativeOrder())
-    }
+    private val capacity = min(emitters.sumOf { it.particleLimit * it.verticesPerParticle }, MAX_VERTICES)
+    private val buffers = arrayOfNulls<ByteBuffer>(BUFFERED_FRAMES)
     private val vertices = VertexBuffer.Builder()
         .bufferCount(1)
         .vertexCount(capacity)
@@ -34,7 +33,6 @@ internal class ParticleBatch(
         .indexCount(capacity)
         .bufferType(IndexBuffer.Builder.IndexType.USHORT)
         .build(engine)
-    private val scratch = FloatArray(capacity * ParticleEmitter.FLOATS_PER_VERTEX)
     private var frame = 0
 
     init {
@@ -53,17 +51,17 @@ internal class ParticleBatch(
     }
 
     fun update(seconds: Float, camera: ParticleCamera) {
+        val limit = capacity * ParticleEmitter.FLOATS_PER_VERTEX
+        val values = scratch.atLeast(limit)
         var used = 0
         emitters.forEach { emitter ->
             emitter.advance(seconds)
-            used = emitter.write(scratch, used, camera)
+            used = emitter.write(values, used, limit, camera)
         }
         val count = used / ParticleEmitter.FLOATS_PER_VERTEX
         if (count > 0) {
-            val buffer = buffers[frame]
-            frame = (frame + 1) % BUFFERED_FRAMES
-            buffer.clear()
-            buffer.asFloatBuffer().put(scratch, 0, used)
+            val buffer = nextBuffer(count * STRIDE)
+            buffer.asFloatBuffer().put(values, 0, used)
             buffer.limit(count * STRIDE)
             vertices.setBufferAt(engine, 0, buffer, 0, count * STRIDE)
         }
@@ -86,11 +84,31 @@ internal class ParticleBatch(
         engine.destroyIndexBuffer(indices)
     }
 
+    private fun nextBuffer(bytes: Int): ByteBuffer {
+        val slot = frame
+        frame = (frame + 1) % BUFFERED_FRAMES
+        val current = buffers[slot]
+        if (current != null && current.capacity() >= bytes) {
+            current.clear()
+            return current
+        }
+        val size = minOf(bytes + bytes / 2, capacity * STRIDE)
+        return ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder()).also { buffers[slot] = it }
+    }
+
     private companion object {
         const val STRIDE = 36
         const val BUFFERED_FRAMES = 4
-        const val CAPACITY_PER_EMITTER = 200
         const val MAX_VERTICES = 60_000
         const val REACH = 2000f
+    }
+}
+
+internal class ParticleScratch {
+    private var values = FloatArray(0)
+
+    fun atLeast(size: Int): FloatArray {
+        if (values.size < size) values = FloatArray(size)
+        return values
     }
 }

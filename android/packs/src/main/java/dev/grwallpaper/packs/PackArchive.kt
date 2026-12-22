@@ -3,8 +3,9 @@ package dev.grwallpaper.packs
 import java.io.Closeable
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
-import java.nio.channels.Channels
+import java.nio.channels.FileChannel
 import java.util.zip.ZipFile
 
 class PackArchive(file: File) : Closeable {
@@ -17,16 +18,20 @@ class PackArchive(file: File) : Closeable {
         throw error
     }
 
+    fun requireComplete() =
+        (listOf(manifest.model) + listOfNotNull(manifest.thumb, manifest.effects) + manifest.images + manifest.voiceFiles)
+            .forEach(::entry)
+
     fun readBytes(path: String): ByteArray = zip.getInputStream(entry(path)).use { it.readBytes() }
 
     fun readBuffer(path: String): ByteBuffer {
-        val entry = entry(path)
-        val buffer = ByteBuffer.allocateDirect(Math.toIntExact(entry.size))
-        Channels.newChannel(zip.getInputStream(entry)).use { channel ->
-            while (buffer.hasRemaining() && channel.read(buffer) >= 0) Unit
+        val file = File.createTempFile("pack", ".bin")
+        try {
+            zip.getInputStream(entry(path)).use { source -> file.outputStream().use(source::copyTo) }
+            return RandomAccessFile(file, "rw").use { it.channel.map(FileChannel.MapMode.PRIVATE, 0, it.length()) }
+        } finally {
+            file.delete()
         }
-        buffer.flip()
-        return buffer
     }
 
     override fun close() = zip.close()

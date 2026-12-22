@@ -7,6 +7,7 @@ android {
     namespace = "dev.grwallpaper.packs"
     compileSdk = 37
     defaultConfig.minSdk = 31
+    testOptions.unitTests.isReturnDefaultValues = true
 }
 
 dependencies {

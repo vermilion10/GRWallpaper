@@ -3,6 +3,7 @@ package dev.grwallpaper.packs
 import android.content.Context
 import android.util.Log
 import java.io.File
+import java.io.InputStream
 import java.nio.ByteBuffer
 
 class LoadedPack(
@@ -14,35 +15,68 @@ class LoadedPack(
     val voices: Map<String, ByteArray>,
 )
 
-class PackLibrary(context: Context) {
-    val directory: File = checkNotNull(context.getExternalFilesDir("packs")) { "External storage is unavailable" }
+class PackEntry(val file: File, val manifest: PackManifest, val thumbnail: ByteArray?) {
+    val key = "${file.name}:${file.length()}:${file.lastModified()}"
+}
 
-    fun loadSelected(): List<LoadedPack> =
-        directory.listFiles { file -> file.extension == "grpack" }.orEmpty()
+class PackLibrary(val directory: File) {
+    constructor(context: Context) :
+        this(checkNotNull(context.getExternalFilesDir("packs")) { "External storage is unavailable" })
+
+    fun list(): List<PackEntry> =
+        directory.listFiles { file -> file.extension == EXTENSION }.orEmpty()
             .sortedBy { it.name }
-            .mapNotNull(::identify)
-            .distinctBy { it.second }
-            .sortedBy { it.second }
-            .mapNotNull { (file, _) -> read(file) }
+            .mapNotNull { file ->
+                attempt(file) { PackEntry(file, it.manifest, it.manifest.thumb?.let(it::readBytes)) }
+            }
+            .distinctBy { it.manifest.type to it.manifest.id }
 
-    private fun identify(file: File): Pair<File, PackType>? =
-        attempt(file) { archive -> file to archive.manifest.type }
-
-    private fun read(file: File): LoadedPack? = attempt(file) { archive ->
+    fun read(entry: PackEntry): LoadedPack? = attempt(entry.file) { archive ->
         val manifest = archive.manifest
-        val images = manifest.states.mapNotNull { it.settings.environment?.image } + listOfNotNull(manifest.postProcess?.lut)
         LoadedPack(
             manifest = manifest,
             model = archive.readBuffer(manifest.model),
-            images = images.distinct().associateWith(archive::readBytes),
+            images = manifest.images.associateWith(archive::readBytes),
             effects = manifest.effects?.let { PackEmitter.parse(archive.readBytes(it).decodeToString()) }.orEmpty(),
-            thumbnail = manifest.thumb?.let(archive::readBytes),
-            voices = manifest.reactions.mapNotNull { it.voice }.distinct().associateWith(archive::readBytes),
+            thumbnail = entry.thumbnail,
+            voices = manifest.voiceFiles.associateWith(archive::readBytes),
         )
     }
+
+    fun import(source: InputStream): PackManifest {
+        directory.mkdirs()
+        val incoming = File.createTempFile("import", ".part", directory)
+        try {
+            incoming.outputStream().use(source::copyTo)
+            val manifest = PackArchive(incoming).use { archive ->
+                archive.requireComplete()
+                archive.manifest
+            }
+            val type = manifest.type.name.lowercase()
+            val target = File(directory, "$type-${manifest.id.replace(UNSAFE_CHARACTERS, "_")}.$EXTENSION")
+            val replaced = list().filter { it.manifest.type == manifest.type && it.manifest.id == manifest.id }
+            check(incoming.renameTo(target)) { "The pack could not be saved" }
+            replaced.filter { it.file != target }.forEach { it.file.delete() }
+            return manifest
+        } finally {
+            incoming.delete()
+        }
+    }
+
+    fun delete(entry: PackEntry) = entry.file.delete()
 
     private fun <T> attempt(file: File, block: (PackArchive) -> T): T? =
         runCatching { PackArchive(file).use(block) }
             .onFailure { Log.e("GRWallpaper", "Could not read ${file.name}", it) }
             .getOrNull()
+
+    private companion object {
+        const val EXTENSION = "grpack"
+        val UNSAFE_CHARACTERS = Regex("[^A-Za-z0-9_-]")
+    }
+}
+
+fun List<PackEntry>.choose(type: PackType, id: String?): PackEntry? {
+    val candidates = filter { it.manifest.type == type }
+    return candidates.firstOrNull { it.manifest.id == id } ?: candidates.firstOrNull()
 }

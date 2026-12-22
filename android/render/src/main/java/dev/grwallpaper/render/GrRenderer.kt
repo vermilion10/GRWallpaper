@@ -44,6 +44,24 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         queue.addLast(pack)
     }
 
+    fun clear(type: PackType) {
+        queue.removeAll { it.manifest.type == type }
+        loading?.takeIf { it.model.manifest.type == type }?.let {
+            loading = null
+            cancel(it)
+        }
+        if (type == PackType.SCENE) {
+            sceneModel?.let(::destroyModel)
+            sceneModel = null
+            postProcessor.configure(PackPostProcess(), null)
+        } else {
+            characterModel?.let(::destroyModel)
+            characterModel = null
+            clip = null
+        }
+        updateLook()
+    }
+
     fun setSceneState(index: Int, immediately: Boolean = false) {
         stateBlend.switchTo(index, immediately || sceneModel == null)
         if (immediately) updateLook()
@@ -116,12 +134,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
 
     fun destroy() {
         detachSurface()
-        loading?.let {
-            it.loader.asyncCancelLoad()
-            it.loader.destroy()
-            assetLoader.destroyAsset(it.model.asset)
-            it.model.destroyTextures(engine)
-        }
+        loading?.let(::cancel)
         listOfNotNull(sceneModel, characterModel).forEach(::destroyModel)
         postProcessor.destroy()
         assetLoader.destroy()
@@ -179,6 +192,13 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         placeCharacter()
         model.addTo(engine, sceneLayer.scene)
         onModelReady?.invoke(model.manifest)
+    }
+
+    private fun cancel(pending: LoadingModel) {
+        pending.loader.asyncCancelLoad()
+        pending.loader.destroy()
+        assetLoader.destroyAsset(pending.model.asset)
+        pending.model.destroyTextures(engine)
     }
 
     private fun destroyModel(model: PackModel) {

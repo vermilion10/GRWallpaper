@@ -16,6 +16,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -48,19 +50,22 @@ class GrWallpaperService : WallpaperService() {
             val loop = RenderLoop(this@GrWallpaperService).also { loop = it }
             loop.attachTo(surfaceHolder)
             val reactions = ReactionController(this@GrWallpaperService, loop.renderer).also { reactions = it }
+            val store = WallpaperSettingsStore(this@GrWallpaperService)
             scope.launch {
-                WallpaperSettingsStore(this@GrWallpaperService).settings.collect {
+                store.settings.collect {
                     settings = it
                     applySettings()
                 }
             }
             scope.launch {
-                val packs = withContext(Dispatchers.IO) { PackLibrary(this@GrWallpaperService).loadSelected() }
-                packs.forEach(loop.renderer::load)
-                reactions.setCharacter(packs.firstOrNull { it.manifest.type == PackType.CHARACTER })
-                states.setRules(packs.firstOrNull { it.manifest.type == PackType.SCENE }?.manifest?.stateSwitch)
-                colors = withContext(Dispatchers.Default) { paletteOf(packs) }
-                notifyColorsChanged()
+                val library = PackLibrary(this@GrWallpaperService)
+                val session = PackSession(library, loop.renderer, states, reactions) { type, pack ->
+                    if (type == PackType.SCENE) {
+                        colors = withContext(Dispatchers.Default) { paletteOf(pack) }
+                        notifyColorsChanged()
+                    }
+                }
+                store.settings.map { it.packs }.distinctUntilChanged().collect(session::show)
             }
         }
 
@@ -68,7 +73,7 @@ class GrWallpaperService : WallpaperService() {
             val loop = loop ?: return
             if (visible) {
                 applySettings()
-                gyro.start()
+                if (settings.cameraSway) gyro.start()
                 states.start()
                 loop.resume()
             } else {
@@ -121,6 +126,7 @@ class GrWallpaperService : WallpaperService() {
             loop.frameRate = if (power.isPowerSaveMode) min(settings.frameRate, SAVER_FRAME_RATE) else settings.frameRate
             states.setMode(settings.sceneMode)
             reactions?.voiceEnabled = settings.voice
+            if (!settings.cameraSway) gyro.stop()
         }
 
         private fun updateTilt() {
@@ -128,8 +134,8 @@ class GrWallpaperService : WallpaperService() {
         }
     }
 
-    private fun paletteOf(packs: List<LoadedPack>): WallpaperColors? {
-        val bytes = packs.firstOrNull { it.manifest.type == PackType.SCENE }?.thumbnail ?: return null
+    private fun paletteOf(scene: LoadedPack?): WallpaperColors? {
+        val bytes = scene?.thumbnail ?: return null
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let(WallpaperColors::fromBitmap)
     }
 
