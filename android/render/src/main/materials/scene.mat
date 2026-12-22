@@ -96,14 +96,14 @@ fragment {
         return mix(first.rgb * first.a, second.rgb * second.a, materialParams.sceneState) * 6.0;
     }
 
-    vec3 applyFog(vec3 color) {
+    vec4 applyFog(vec4 color) {
         highp float distanceToCamera = dot(getWorldPosition() - getWorldCameraPosition(), -getWorldFromViewMatrix()[2].xyz);
         highp float height = getUserWorldPosition().y;
         float far = saturate((distanceToCamera - materialParams.distanceFogRange.x) * materialParams.distanceFogRange.y);
         float low = saturate((materialParams.heightFogRange.x - height) * materialParams.heightFogRange.y * materialParams.heightFogColor.a);
         low *= 1.0 - (1.0 - far) * materialParams.heightFogRange.z;
-        color = mix(color, materialParams.distanceFogColor.rgb, far * materialParams.distanceFogColor.a);
-        return mix(color, materialParams.heightFogColor.rgb, low);
+        color = mix(color, vec4(materialParams.distanceFogColor.rgb, 1.0), far * materialParams.distanceFogColor.a);
+        return mix(color, vec4(materialParams.heightFogColor.rgb, 1.0), low);
     }
 
     vec3 coverWithSnow(vec3 color, vec3 n, vec3 v) {
@@ -166,14 +166,13 @@ fragment {
         if (materialParams.snow.x > 0.0) color = coverWithSnow(color, n, v);
         color += base.rgb * materialParams.emission.rgb * mask.a;
         color *= materialParams.bloomTint;
-        color = applyFog(max(color, vec3(0.0)));
-
         float bloom = base.a * materialParams.occlusionAndBloom.y
             + mix(materialParams.occlusionAndBloom.y, materialParams.emission.a, mask.a);
+        vec4 result = applyFog(vec4(max(color, vec3(0.0)), bloom));
 #if defined(BLEND_MODE_TRANSPARENT) || defined(BLEND_MODE_CUSTOM)
-        material.baseColor = vec4(color * base.a, base.a);
+        material.baseColor = vec4(result.rgb * base.a, base.a);
 #else
-        material.baseColor = vec4(color, bloom);
+        material.baseColor = result;
 #endif
     }
 }

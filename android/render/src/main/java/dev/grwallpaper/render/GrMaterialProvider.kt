@@ -66,7 +66,7 @@ internal class GrMaterialProvider(
             else -> configureScene(instance, parsed)
         }
         if (key.doubleSided && (name.startsWith("scene") || name.startsWith("toon"))) {
-            instance.setDoubleSided(true)
+            if (name.startsWith("toon")) instance.setDoubleSided(true)
             instance.setCullingMode(Material.CullingMode.NONE)
         }
         return instance

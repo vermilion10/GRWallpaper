@@ -42,18 +42,18 @@ internal class SceneLook(private val first: PackStateSettings, private val secon
 
     val characterDirection = direction { it.character.direction }
     val characterLight = multiply(
-        color(first.character.intensity, second.character.intensity) { it.character.color },
-        color { it.character.ambientColor },
+        linearColor(first.character.intensity, second.character.intensity) { it.character.color },
+        linearColor { it.character.ambientColor },
     )
     val shades = listOf(
-        color { it.character.noShadowColor },
-        color { it.character.firstShadowColor },
-        color { it.character.secondShadowColor },
+        linearColor { it.character.noShadowColor },
+        linearColor { it.character.firstShadowColor },
+        linearColor { it.character.secondShadowColor },
     )
     val skinShades = listOf(
-        color { it.character.skinNoShadowColor },
-        color { it.character.skinFirstShadowColor },
-        color { it.character.skinSecondShadowColor },
+        linearColor { it.character.skinNoShadowColor },
+        linearColor { it.character.skinFirstShadowColor },
+        linearColor { it.character.skinSecondShadowColor },
     )
 
     private fun value(select: (PackStateSettings) -> Float) = lerp(select(first), select(second), blend)
@@ -65,7 +65,15 @@ internal class SceneLook(private val first: PackStateSettings, private val secon
         firstScale: Float = 1f,
         secondScale: Float = 1f,
         select: (PackStateSettings) -> List<Float>,
+    ): FloatArray = mix(scaled(select(first), firstScale), scaled(select(second), secondScale))
+
+    private fun linearColor(
+        firstScale: Float = 1f,
+        secondScale: Float = 1f,
+        select: (PackStateSettings) -> List<Float>,
     ): FloatArray = mix(select(first).linear(firstScale), select(second).linear(secondScale))
+
+    private fun scaled(color: List<Float>, scale: Float) = FloatArray(3) { color[it] * scale }
 
     private fun direction(select: (PackStateSettings) -> List<Float>): FloatArray =
         normalize(mix(select(first).toFloatArray(), select(second).toFloatArray()))

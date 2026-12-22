@@ -52,6 +52,7 @@ STATE_TRANSITION = {"transitionSeconds": 6.0, "blendDelaySeconds": 1.0, "blendSe
 PLACEMENT_SCREENS = {"landscape": "UiPhotograph", "portrait": "UiPhotographPortrait"}
 UNSUPPORTED_SHADERS = ("XSkybox/XSun", "XSkybox/XMoon")
 EFFECT_SHADER = "XEffect/Effect"
+LINEAR_FILTER = 9729
 UNBATCHED_EFFECT_SHADER = "XEffect/EffectNoBatching"
 CLOCK_SCENE = "2"
 CLOCK_KEYS = (("BackgroundChangeTimeEnd", "6:00:00"), ("BackgroundChangeTimeStr", "18:00:00"))
@@ -148,6 +149,7 @@ class PackBuilder:
         self.export_dir = pathlib.Path(export_dir)
         self.staging = pathlib.Path(staging)
         self.gltfpack = gltfpack
+        self.unfiltered = {}
         self.compress_textures = compress_textures
         source = next(self.export_dir.glob("*.gltf"), None)
         if source is None:
@@ -247,8 +249,24 @@ class PackBuilder:
                 (pbr if slot == "metallicRoughnessTexture" else material)[slot] = {"index": textures[name]}
         if "_SecondTex" in textures:
             material["emissiveFactor"] = [1, 1, 1]
+        for owner in (pbr, material):
+            for slot in ("baseColorTexture", *EFFECT_SLOTS.values()):
+                if slot in owner:
+                    owner[slot]["index"] = self.without_mipmaps(owner[slot]["index"])
         material["alphaMode"] = "BLEND"
         material["doubleSided"] = True
+
+    def without_mipmaps(self, index):
+        texture = self.doc["textures"][index]
+        if texture.get("extras", {}).get("mipmapped", True):
+            return index
+        if index not in self.unfiltered:
+            sampler = {**self.doc["samplers"][texture["sampler"]], "minFilter": LINEAR_FILTER}
+            if sampler not in self.doc["samplers"]:
+                self.doc["samplers"].append(sampler)
+            self.doc["textures"].append({"source": texture["source"], "sampler": self.doc["samplers"].index(sampler)})
+            self.unfiltered[index] = len(self.doc["textures"]) - 1
+        return self.unfiltered[index]
 
     def assign_water_textures(self, material, textures):
         pbr = material["pbrMetallicRoughness"]

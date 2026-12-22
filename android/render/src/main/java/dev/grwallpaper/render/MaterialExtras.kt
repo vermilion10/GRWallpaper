@@ -38,6 +38,7 @@ internal class MaterialExtras private constructor(source: JsonObject) {
 
     val shader = source.primitive("shader")?.contentOrNull.orEmpty()
     val keywords = source.list("keywords").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
+    val encodedTextures = source.list("encodedTextures").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
     val lightmapped = source.primitive("lightmapped")?.booleanOrNull ?: false
     val secondLightmapTransform =
         source.list("secondLightmapTransform").floats().takeIf { it.size == 4 } ?: identityTransform

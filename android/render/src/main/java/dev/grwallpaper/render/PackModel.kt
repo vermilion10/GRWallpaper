@@ -37,6 +37,12 @@ internal class PackModel(
                 renderables.setLayerMask(renderable, WaterMirror.ALL_LAYERS, WaterMirror.MOVING_LAYER)
             }
         }
+        val waterNames = water.map { it.materialName }.toSet()
+        asset.renderableEntities.map(renderables::getInstance).filter { renderable ->
+            (0 until renderables.getPrimitiveCount(renderable)).any {
+                renderables.getMaterialInstanceAt(renderable, it).name in waterNames
+            }
+        }.forEach { renderables.setPriority(it, WATER_PRIORITY) }
         scene.addEntities(asset.renderableEntities)
         val materials = asset.instance.materialInstances.associateBy { it.name }
         val scratch = ParticleScratch()
@@ -79,4 +85,8 @@ internal class PackModel(
     }
 
     fun destroyTextures(engine: Engine) = (environments + listOfNotNull(lut)).forEach(engine::destroyTexture)
+
+    private companion object {
+        const val WATER_PRIORITY = 3
+    }
 }

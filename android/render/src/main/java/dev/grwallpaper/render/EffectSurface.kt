@@ -39,6 +39,7 @@ internal class EffectSurface(
             extras.float("IF_MaskFlowMapKeyword"),
             extras.float("IF_DissolutionFlowMap"),
         )
+        instance.setParameter("encoded", encoded("_FlowTex"), encoded("_MaskTex"), encoded("_DissolutionTex"))
         instance.setVector4("flowWeights", extras.vector("_FlowIntensityToMultiMap", floatArrayOf(1f, 1f, 1f, 1f)))
         instance.setParameter(
             "vertexColorUse",
@@ -46,6 +47,8 @@ internal class EffectSurface(
             if ("_VERTEX_ALPHA_OFF" in extras.keywords) 0f else 1f,
         )
     }
+
+    private fun encoded(texture: String) = if (texture in extras.encodedTextures) 1f else 0f
 
     override fun apply(look: SceneLook) {
         val blend = look.blend

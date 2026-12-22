@@ -8,6 +8,8 @@ internal class WaterSurface(
     private val instance: MaterialInstance,
     private val extras: MaterialExtras,
 ) : SurfaceMaterial {
+    val materialName: String get() = instance.name
+
     private val broadSpeed = extras.vector("_BumpSpeed1", NO_SPEED)
     private val fineSpeed = extras.vector("_BumpSpeed2", NO_SPEED)
     private val broadOffset = FloatArray(4)

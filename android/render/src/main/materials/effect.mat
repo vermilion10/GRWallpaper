@@ -31,6 +31,7 @@ material {
     { type : float4, name : alphaSelector },
     { type : float3, name : flowTargets },
     { type : float4, name : flowWeights },
+    { type : float3, name : encoded },
     { type : float4, name : mainTransform, precision : high },
     { type : float4, name : secondTransform, precision : high },
     { type : float4, name : maskTransform, precision : high },
@@ -50,10 +51,19 @@ material {
 }
 
 fragment {
+    vec2 decode(vec2 value, float encoded) {
+        vec2 linear = mix(value / 12.92, pow((value + 0.055) / 1.055, vec2(2.4)), step(0.04045, value));
+        return mix(value, linear, encoded);
+    }
+
     highp vec2 place(highp vec2 uv, highp vec4 transform, vec2 shift, vec4 rotation) {
         highp vec2 p = uv * transform.xy + transform.zw + shift;
         highp vec2 turned = vec2(p.x * rotation.x + p.y * rotation.y, p.x * rotation.z + p.y * rotation.w);
         return vec2(turned.x, 1.0 - turned.y);
+    }
+
+    highp vec2 placeThenShift(highp vec2 uv, highp vec4 transform, vec2 shift, vec4 rotation) {
+        return place(uv, transform, vec2(0.0), rotation) + vec2(shift.x, -shift.y);
     }
 
     void material(inout MaterialInputs material) {
@@ -63,8 +73,8 @@ fragment {
         vec2 flow = vec2(0.0);
         if (materialParams.features.x > 0.0) {
             highp vec4 lookup = (uv.xyxy * materialParams.flowTransform.xyxy + materialParams.flowTransform.zwzw) + materialParams.flowOffset;
-            flow = texture(materialParams_normalMap, vec2(lookup.x, 1.0 - lookup.y)).xy
-                + texture(materialParams_normalMap, vec2(lookup.z, 1.0 - lookup.w)).xy - 1.0;
+            flow = decode(texture(materialParams_normalMap, vec2(lookup.x, 1.0 - lookup.y)).xy, materialParams.encoded.x)
+                + decode(texture(materialParams_normalMap, vec2(lookup.z, 1.0 - lookup.w)).xy, materialParams.encoded.x) - 1.0;
             flow *= materialParams.features.x;
         }
 
@@ -86,8 +96,8 @@ fragment {
 
         float mask = 1.0;
         if (materialParams.features.z > 0.0) {
-            mask = texture(materialParams_metallicRoughnessMap,
-                place(uv, materialParams.maskTransform, flow * materialParams.flowTargets.y * materialParams.flowWeights.z, materialParams.maskRotation)).r;
+            mask = decode(texture(materialParams_metallicRoughnessMap,
+                placeThenShift(uv, materialParams.maskTransform, flow * materialParams.flowTargets.y * materialParams.flowWeights.z, materialParams.maskRotation)).rr, materialParams.encoded.y).x;
         }
 
         vec4 vertexColor = getColor();
@@ -95,8 +105,8 @@ fragment {
         float alpha = color.a * mask * mix(1.0, vertexColor.a, materialParams.vertexColorUse.y);
 
         if (materialParams.features.w > 0.0) {
-            float noise = texture(materialParams_occlusionMap,
-                place(uv, materialParams.dissolveTransform, flow * materialParams.flowTargets.z * materialParams.flowWeights.w, materialParams.dissolveRotation)).r;
+            float noise = decode(texture(materialParams_occlusionMap,
+                placeThenShift(uv, materialParams.dissolveTransform, flow * materialParams.flowTargets.z * materialParams.flowWeights.w, materialParams.dissolveRotation)).rr, materialParams.encoded.z).x;
             float gone = smoothstep(materialParams.dissolveRange.x, materialParams.dissolveRange.y, noise);
             color.rgb = mix(color.rgb, materialParams.dissolveColor.rgb * materialParams.brightness, materialParams.dissolveColor.a * gone);
             alpha *= 1.0 - gone;

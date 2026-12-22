@@ -23,6 +23,14 @@ FLOAT = 5126
 UNSIGNED_INT = 5125
 UNSIGNED_SHORT = 5123
 
+REPEAT = 10497
+CLAMP_TO_EDGE = 33071
+MIRRORED_REPEAT = 33648
+WRAP_MODES = {0: REPEAT, 1: CLAMP_TO_EDGE, 2: MIRRORED_REPEAT}
+SAMPLER_WRAPS = [(REPEAT, REPEAT), (CLAMP_TO_EDGE, CLAMP_TO_EDGE)]
+SAMPLER_WRAPS += [(s, t) for s in WRAP_MODES.values() for t in WRAP_MODES.values() if (s, t) not in SAMPLER_WRAPS]
+
+SRGB = 1
 BUILTIN_QUAD = 10210
 
 SCRIPT_EXTRAS = {
@@ -96,7 +104,7 @@ class GltfBuilder:
             "materials": [],
             "textures": [],
             "images": [],
-            "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}, {"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}],
+            "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": s, "wrapT": t} for s, t in SAMPLER_WRAPS],
             "accessors": [],
             "bufferViews": [],
             "buffers": [],
@@ -212,10 +220,11 @@ class SceneExporter:
             self.texture_cache[key] = None
             return None
         self.gltf.doc["images"].append({"uri": file_name, "name": texture.m_Name})
-        clamped = int(texture.m_TextureSettings.m_WrapU) == 1
-        self.gltf.doc["textures"].append({"source": len(self.gltf.doc["images"]) - 1, "sampler": 1 if clamped else 0})
+        settings = texture.m_TextureSettings
+        wraps = tuple(WRAP_MODES.get(int(mode), REPEAT) for mode in (settings.m_WrapU, settings.m_WrapV))
+        self.gltf.doc["textures"].append({"source": len(self.gltf.doc["images"]) - 1, "sampler": SAMPLER_WRAPS.index(wraps), "extras": {"mipmapped": texture.m_MipCount > 1}})
         index = len(self.gltf.doc["textures"]) - 1
-        self.texture_cache[key] = (index, file_name, str(texture.m_TextureFormat))
+        self.texture_cache[key] = (index, file_name, str(texture.m_TextureFormat), int(texture.m_ColorSpace or 0) == SRGB)
         return self.texture_cache[key]
 
     def export_reflection(self, pointer):
@@ -282,21 +291,24 @@ class SceneExporter:
         if "_ALPHATEST_ON" in keywords:
             gltf_material["alphaMode"] = "MASK"
             gltf_material["alphaCutoff"] = float(floats.get("_Cutoff", 0.5))
-            gltf_material["doubleSided"] = True
         elif "_ALPHABLEND_ON" in keywords:
             gltf_material["alphaMode"] = "BLEND"
 
         extra_textures = {}
+        encoded = []
         for name, entry in envs.items():
             if name in ("_MainTex", "_BaseMap", "_BumpMap") or not entry.m_Texture:
                 continue
             exported = self.export_texture(entry.m_Texture) or self.export_reflection(entry.m_Texture)
             if exported:
                 extra_textures[name] = exported[0]
+                if len(exported) > 3 and exported[3]:
+                    encoded.append(name)
         gltf_material["extras"] = {
             "shader": shader,
             "keywords": keywords,
             "textures": extra_textures,
+            "encodedTextures": encoded,
             "textureTransforms": {
                 name: [entry.m_Scale.x, entry.m_Scale.y, entry.m_Offset.x, entry.m_Offset.y]
                 for name, entry in envs.items()
