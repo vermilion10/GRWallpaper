@@ -53,6 +53,7 @@ import dev.grwallpaper.packs.PackLibrary
 import dev.grwallpaper.packs.PackTrigger
 import dev.grwallpaper.packs.PackType
 import dev.grwallpaper.render.GrSurfaceView
+import dev.grwallpaper.wallpaper.ActiveWallpaper
 import dev.grwallpaper.wallpaper.Detail
 import dev.grwallpaper.wallpaper.GrWallpaperService
 import dev.grwallpaper.wallpaper.GyroTilt
@@ -77,7 +78,7 @@ fun PreviewScreen() {
     val packs = remember { PackLibrary(context) }
     val store = remember { WallpaperSettingsStore(context) }
     val library = remember { LibraryState(context, packs, store) }
-    val settings by store.settings.collectAsState(WallpaperSettings())
+    val settings by store.draft.collectAsState(WallpaperSettings())
     val surface = remember { GrSurfaceView(context) }
     val renderer = surface.loop.renderer
     val states = remember { SceneStateController(context, renderer::setSceneState) }
@@ -102,6 +103,7 @@ fun PreviewScreen() {
     var greeted by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(store) {
+        if (ActiveWallpaper.isShown(context)) store.keepApplied()
         renderer.onModelReady = {
             loading -= it.type
             if (it.type == PackType.CHARACTER) {
@@ -112,7 +114,7 @@ fun PreviewScreen() {
         val session = PackSession(packs, renderer, states, reactions, music) { type, pack ->
             if (pack == null) loading -= type else loading[type] = Unit
         }
-        store.settings.map { it.packs }.distinctUntilChanged().collect {
+        store.draft.map { it.packs }.distinctUntilChanged().collect {
             library.refresh()
             reading = true
             session.show(it)
@@ -138,7 +140,7 @@ fun PreviewScreen() {
 
     LaunchedEffect(settings.breeze) { renderer.breeze = settings.breeze }
 
-    LaunchedEffect(store) { positions = store.settings.first().characterPositions }
+    LaunchedEffect(store) { positions = store.draft.first().characterPositions }
 
     LaunchedEffect(positions) {
         val latest = positions ?: return@LaunchedEffect
@@ -242,7 +244,7 @@ fun PreviewScreen() {
                     TextButton(onClick = { adjusting = true }) { Text("Adjust") }
                 }
                 if (hasScene) {
-                    Button(onClick = { openWallpaperPicker(context) }) { Text("Set wallpaper") }
+                    Button(onClick = { scope.launch { setWallpaper(context, store, positions) } }) { Text("Set wallpaper") }
                 }
             }
         }
@@ -290,6 +292,16 @@ private fun EmptyLibrary(importing: Boolean, failure: String?, onImport: () -> U
 }
 
 private val ANY_FILE = arrayOf("*/*")
+
+private suspend fun setWallpaper(context: Context, store: WallpaperSettingsStore, positions: Map<String, CharacterPositions>?) {
+    positions?.let { store.setCharacterPositions(it) }
+    store.apply()
+    if (ActiveWallpaper.isShownEverywhere(context)) {
+        Toast.makeText(context, "Wallpaper updated", Toast.LENGTH_SHORT).show()
+    } else {
+        openWallpaperPicker(context)
+    }
+}
 
 private fun openWallpaperPicker(context: Context) {
     val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(

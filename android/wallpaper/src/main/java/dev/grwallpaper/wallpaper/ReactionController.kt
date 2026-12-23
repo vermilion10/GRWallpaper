@@ -68,7 +68,7 @@ class ReactionController(
     }
 
     fun respond(trigger: String): Boolean {
-        if (isBusy || !renderer.hasCharacter) return false
+        if (isBusy || voice.isAnotherSpeaking || !renderer.hasCharacter) return false
         picker?.pick(trigger)?.let(::perform)
         return true
     }

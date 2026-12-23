@@ -8,7 +8,7 @@ import android.os.Looper
 class Greeter(context: Context, private val reactions: ReactionController) {
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
     private val store = context.getSharedPreferences("presence", Context.MODE_PRIVATE)
-    private val presence = Presence(read())
+    private val presence = shared ?: Presence(read()).also { shared = it }
     private val handler = Handler(Looper.getMainLooper())
     private val check = Runnable(::look)
     private var visible = false
@@ -58,6 +58,7 @@ class Greeter(context: Context, private val reactions: ReactionController) {
         .apply()
 
     private companion object {
+        var shared: Presence? = null
         const val ARRIVAL_MILLIS = 1000L
         const val WATCH_MILLIS = 5000L
         const val LAST_SEEN = "last_seen"

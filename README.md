@@ -116,7 +116,7 @@ adb install app/build/outputs/apk/release/app-release.apk
 
 1. Copy your `.grpack` files to the device, for example to the Downloads folder.
 2. Open GRWallpaper, tap **Import packs** and select them. You can pick several at once. Importing a newer build of a pack replaces the old one.
-3. Tap **Set wallpaper**.
+3. Tap **Set wallpaper**. The scene, assistant, scene state and position you pick are only previewed in the app until you tap it again.
 
 Tap **Library** to choose the scene and assistant, remove packs and change settings:
 

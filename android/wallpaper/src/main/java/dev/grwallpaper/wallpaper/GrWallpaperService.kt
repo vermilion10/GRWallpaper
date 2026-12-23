@@ -3,6 +3,7 @@ package dev.grwallpaper.wallpaper
 import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.service.wallpaper.WallpaperService
@@ -58,7 +59,7 @@ class GrWallpaperService : WallpaperService() {
             greeter = Greeter(this@GrWallpaperService, reactions)
             val store = WallpaperSettingsStore(this@GrWallpaperService)
             scope.launch {
-                store.settings.collect {
+                store.applied.collect {
                     settings = it
                     applySettings()
                 }
@@ -71,7 +72,7 @@ class GrWallpaperService : WallpaperService() {
                         notifyColorsChanged()
                     }
                 }
-                store.settings.map { it.packs }.distinctUntilChanged().collect(session::show)
+                store.applied.map { it.packs }.distinctUntilChanged().collect(session::show)
             }
         }
 
@@ -84,7 +85,7 @@ class GrWallpaperService : WallpaperService() {
                 loop.resume()
                 music.start()
                 reactions?.start()
-                greeter?.start()
+                if (!isLockScreenOnly()) greeter?.start()
             } else {
                 loop.pause()
                 updateSensors()
@@ -155,6 +156,9 @@ class GrWallpaperService : WallpaperService() {
             music.configure(settings)
             updateSensors()
         }
+
+        private fun isLockScreenOnly() =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && wallpaperFlags == WallpaperManager.FLAG_LOCK
 
         private fun updateSensors() {
             gyro.listen(visible && settings.motion)

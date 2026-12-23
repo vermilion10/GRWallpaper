@@ -22,11 +22,19 @@ internal class VoicePlayer(context: Context) {
         .build()
     private var player: MediaPlayer? = null
 
+    private val turn = SpeakingTurn.shared
+
     val isPlaying: Boolean get() = player != null
+
+    val isAnotherSpeaking: Boolean get() = turn.isTakenFrom(this)
 
     fun play(voice: ByteArray) {
         stop()
-        if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
+        turn.take(this, ::stop)
+        if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            turn.leave(this)
+            return
+        }
         val next = MediaPlayer().also { player = it }
         next.setAudioAttributes(attributes)
         next.setOnPreparedListener { it.start() }
@@ -43,6 +51,7 @@ internal class VoicePlayer(context: Context) {
     fun stop() {
         val current = player ?: return
         player = null
+        turn.leave(this)
         current.release()
         audio.abandonAudioFocusRequest(focus)
     }

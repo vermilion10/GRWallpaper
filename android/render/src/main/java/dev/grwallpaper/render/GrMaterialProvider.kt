@@ -118,7 +118,11 @@ internal class GrMaterialProvider(
         extras.shader == "XCharacter/CharacterSparkle" -> "sparkle"
         "XCharacter" in extras.shader -> {
             val variant = if (extras.isDetailedCharacter) "toon_detailed" else "toon"
-            if (key.alphaMode == ALPHA_BLEND) "${variant}_blend" else "${variant}_opaque"
+            when {
+                key.alphaMode == ALPHA_BLEND -> "${variant}_blend"
+                CLIP_KEYWORD in extras.keywords -> "${variant}_masked"
+                else -> "${variant}_opaque"
+            }
         }
         extras.layers == 2 -> "scene_two_layers"
         extras.layers == 4 -> "scene_four_layers"
@@ -325,6 +329,8 @@ internal class GrMaterialProvider(
             "sheenColorMap",
         )
         if (extras.isDetailedCharacter) configureDetails(instance, extras, key)
+        instance.setParameter("cutoff", if (CLIP_KEYWORD in extras.keywords) extras.float("_Cutoff", 0.5f) else INVISIBLE)
+        if (key.alphaMode == ALPHA_BLEND) instance.setDepthWrite(extras.float("_ZWrite") > 0.5f)
         instance.setParameter(
             "shadowThresholds",
             extras.float("_FirstShadow", 0.51f),
@@ -382,6 +388,8 @@ internal class GrMaterialProvider(
         const val ALPHA_MASK = 1
         const val AVERAGE_NOISE = 0.5f
         const val ALPHA_BLEND = 2
+        const val CLIP_KEYWORD = "_ALPHACLIP"
+        const val INVISIBLE = 0.004f
         const val OUTLINE_WIDTH = 0.0014f
         val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
         val FULL = floatArrayOf(1f, 1f, 1f, 1f)

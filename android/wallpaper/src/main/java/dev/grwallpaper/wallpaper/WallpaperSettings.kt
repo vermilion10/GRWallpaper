@@ -2,6 +2,7 @@ package dev.grwallpaper.wallpaper
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -62,78 +63,124 @@ private val Context.wallpaperPreferences: DataStore<Preferences> by preferencesD
 class WallpaperSettingsStore(context: Context) {
     private val preferences = context.applicationContext.wallpaperPreferences
 
-    val settings: Flow<WallpaperSettings> = preferences.data
-        .map { stored ->
-            val defaults = WallpaperSettings()
-            WallpaperSettings(
-                sceneMode = stored[SCENE_MODE] ?: defaults.sceneMode,
-                frameRate = stored[FRAME_RATE] ?: defaults.frameRate,
-                voice = stored[VOICE] ?: defaults.voice,
-                motion = stored[MOTION] ?: defaults.motion,
-                touch = stored[TOUCH] ?: defaults.touch,
-                greetings = stored[GREETINGS] ?: defaults.greetings,
-                idle = stored[IDLE] ?: defaults.idle,
-                detail = stored[DETAIL] ?: defaults.detail,
-                breeze = stored[BREEZE] ?: defaults.breeze,
-                music = stored[MUSIC] ?: defaults.music,
-                musicVolume = stored[MUSIC_VOLUME] ?: defaults.musicVolume,
-                packs = PackSelection(stored[SCENE_ID], stored[CHARACTER_ID], stored[LIBRARY_REVISION] ?: 0),
-                characterPositions = CharacterPositions.decode(stored[CHARACTER_POSITIONS]),
-            )
-        }
-        .distinctUntilChanged()
+    val draft: Flow<WallpaperSettings> = preferences.data.map(StoredSettings::draft).distinctUntilChanged()
 
-    suspend fun setSceneMode(value: Int) = set(SCENE_MODE, value)
+    val applied: Flow<WallpaperSettings> = preferences.data.map(StoredSettings::applied).distinctUntilChanged()
 
-    suspend fun setFrameRate(value: Int) = set(FRAME_RATE, value)
+    suspend fun apply() {
+        preferences.edit(StoredSettings::apply)
+    }
 
-    suspend fun setVoice(value: Boolean) = set(VOICE, value)
+    suspend fun keepApplied() {
+        preferences.edit(StoredSettings::keepApplied)
+    }
 
-    suspend fun setMotion(value: Boolean) = set(MOTION, value)
+    suspend fun setSceneMode(value: Int) = set(StoredSettings.SCENE_MODE, value)
 
-    suspend fun setTouch(value: Boolean) = set(TOUCH, value)
+    suspend fun setFrameRate(value: Int) = set(StoredSettings.FRAME_RATE, value)
 
-    suspend fun setGreetings(value: Boolean) = set(GREETINGS, value)
+    suspend fun setVoice(value: Boolean) = set(StoredSettings.VOICE, value)
 
-    suspend fun setIdle(value: Int) = set(IDLE, value)
+    suspend fun setMotion(value: Boolean) = set(StoredSettings.MOTION, value)
 
-    suspend fun setDetail(value: Int) = set(DETAIL, value)
+    suspend fun setTouch(value: Boolean) = set(StoredSettings.TOUCH, value)
 
-    suspend fun setBreeze(value: Boolean) = set(BREEZE, value)
+    suspend fun setGreetings(value: Boolean) = set(StoredSettings.GREETINGS, value)
 
-    suspend fun setMusic(value: Boolean) = set(MUSIC, value)
+    suspend fun setIdle(value: Int) = set(StoredSettings.IDLE, value)
 
-    suspend fun setMusicVolume(value: Float) = set(MUSIC_VOLUME, value)
+    suspend fun setDetail(value: Int) = set(StoredSettings.DETAIL, value)
+
+    suspend fun setBreeze(value: Boolean) = set(StoredSettings.BREEZE, value)
+
+    suspend fun setMusic(value: Boolean) = set(StoredSettings.MUSIC, value)
+
+    suspend fun setMusicVolume(value: Float) = set(StoredSettings.MUSIC_VOLUME, value)
 
     suspend fun setCharacterPositions(value: Map<String, CharacterPositions>) =
-        set(CHARACTER_POSITIONS, CharacterPositions.encode(value))
+        set(StoredSettings.CHARACTER_POSITIONS, CharacterPositions.encode(value))
 
     suspend fun selectPack(type: PackType, id: String) =
-        set(if (type == PackType.SCENE) SCENE_ID else CHARACTER_ID, id)
+        set(if (type == PackType.SCENE) StoredSettings.SCENE_ID else StoredSettings.CHARACTER_ID, id)
 
     suspend fun markLibraryChanged() {
-        preferences.edit { it[LIBRARY_REVISION] = (it[LIBRARY_REVISION] ?: 0) + 1 }
+        preferences.edit { it[StoredSettings.LIBRARY_REVISION] = (it[StoredSettings.LIBRARY_REVISION] ?: 0) + 1 }
     }
 
     private suspend fun <T> set(key: Preferences.Key<T>, value: T) {
         preferences.edit { it[key] = value }
     }
+}
 
-    private companion object {
-        val SCENE_MODE = intPreferencesKey("scene_mode")
-        val FRAME_RATE = intPreferencesKey("frame_rate")
-        val VOICE = booleanPreferencesKey("voice")
-        val MOTION = booleanPreferencesKey("camera_sway")
-        val TOUCH = booleanPreferencesKey("touch")
-        val GREETINGS = booleanPreferencesKey("greetings")
-        val IDLE = intPreferencesKey("idle")
-        val DETAIL = intPreferencesKey("detail")
-        val BREEZE = booleanPreferencesKey("breeze")
-        val MUSIC = booleanPreferencesKey("music")
-        val MUSIC_VOLUME = floatPreferencesKey("music_volume")
-        val SCENE_ID = stringPreferencesKey("scene_id")
-        val CHARACTER_ID = stringPreferencesKey("character_id")
-        val CHARACTER_POSITIONS = stringPreferencesKey("character_positions")
-        val LIBRARY_REVISION = intPreferencesKey("library_revision")
+internal object StoredSettings {
+    val SCENE_MODE = intPreferencesKey("scene_mode")
+    val FRAME_RATE = intPreferencesKey("frame_rate")
+    val VOICE = booleanPreferencesKey("voice")
+    val MOTION = booleanPreferencesKey("camera_sway")
+    val TOUCH = booleanPreferencesKey("touch")
+    val GREETINGS = booleanPreferencesKey("greetings")
+    val IDLE = intPreferencesKey("idle")
+    val DETAIL = intPreferencesKey("detail")
+    val BREEZE = booleanPreferencesKey("breeze")
+    val MUSIC = booleanPreferencesKey("music")
+    val MUSIC_VOLUME = floatPreferencesKey("music_volume")
+    val SCENE_ID = stringPreferencesKey("scene_id")
+    val CHARACTER_ID = stringPreferencesKey("character_id")
+    val CHARACTER_POSITIONS = stringPreferencesKey("character_positions")
+    val LIBRARY_REVISION = intPreferencesKey("library_revision")
+    private val APPLIED = booleanPreferencesKey("applied")
+    private val APPLIED_SCENE_MODE = intPreferencesKey("applied_scene_mode")
+    private val APPLIED_SCENE_ID = stringPreferencesKey("applied_scene_id")
+    private val APPLIED_CHARACTER_ID = stringPreferencesKey("applied_character_id")
+    private val APPLIED_CHARACTER_POSITIONS = stringPreferencesKey("applied_character_positions")
+
+    fun draft(stored: Preferences) = read(stored, SCENE_MODE, SCENE_ID, CHARACTER_ID, CHARACTER_POSITIONS)
+
+    fun applied(stored: Preferences) = if (stored[APPLIED] == true) {
+        read(stored, APPLIED_SCENE_MODE, APPLIED_SCENE_ID, APPLIED_CHARACTER_ID, APPLIED_CHARACTER_POSITIONS)
+    } else {
+        draft(stored)
+    }
+
+    fun apply(stored: MutablePreferences) {
+        stored[APPLIED] = true
+        stored.copy(SCENE_MODE, APPLIED_SCENE_MODE)
+        stored.copy(SCENE_ID, APPLIED_SCENE_ID)
+        stored.copy(CHARACTER_ID, APPLIED_CHARACTER_ID)
+        stored.copy(CHARACTER_POSITIONS, APPLIED_CHARACTER_POSITIONS)
+    }
+
+    fun keepApplied(stored: MutablePreferences) {
+        if (stored[APPLIED] != true) apply(stored)
+    }
+
+    private fun <T> MutablePreferences.copy(from: Preferences.Key<T>, to: Preferences.Key<T>) {
+        val value = this[from]
+        if (value == null) remove(to) else this[to] = value
+    }
+
+    private fun read(
+        stored: Preferences,
+        sceneMode: Preferences.Key<Int>,
+        sceneId: Preferences.Key<String>,
+        characterId: Preferences.Key<String>,
+        positions: Preferences.Key<String>,
+    ): WallpaperSettings {
+        val defaults = WallpaperSettings()
+        return WallpaperSettings(
+            sceneMode = stored[sceneMode] ?: defaults.sceneMode,
+            frameRate = stored[FRAME_RATE] ?: defaults.frameRate,
+            voice = stored[VOICE] ?: defaults.voice,
+            motion = stored[MOTION] ?: defaults.motion,
+            touch = stored[TOUCH] ?: defaults.touch,
+            greetings = stored[GREETINGS] ?: defaults.greetings,
+            idle = stored[IDLE] ?: defaults.idle,
+            detail = stored[DETAIL] ?: defaults.detail,
+            breeze = stored[BREEZE] ?: defaults.breeze,
+            music = stored[MUSIC] ?: defaults.music,
+            musicVolume = stored[MUSIC_VOLUME] ?: defaults.musicVolume,
+            packs = PackSelection(stored[sceneId], stored[characterId], stored[LIBRARY_REVISION] ?: 0),
+            characterPositions = CharacterPositions.decode(stored[positions]),
+        )
     }
 }

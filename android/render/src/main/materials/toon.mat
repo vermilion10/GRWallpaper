@@ -67,6 +67,7 @@ material {
     { type : float4, name : fadeWeights },
     { type : float4, name : fadeShape },
     { type : float4, name : fadeUse },
+    { type : float, name : cutoff },
     { type : float3, name : matcapBlend },
     { type : float4, name : glowFlow, precision : high }
     ]
@@ -153,6 +154,9 @@ fragment {
         highp vec2 second = getUV1();
         highp vec2 maskUv = mix(uv, second, materialParams.channelUse.x);
         vec4 base = texture(materialParams_baseColorMap, uv);
+#if ${CLIPPED}
+        if (base.a < materialParams.cutoff) discard;
+#endif
         vec4 mask = texture(materialParams_metallicRoughnessMap, maskUv);
         vec4 vertexColor = getColor();
         highp vec2 flowing = vec2(uv.x, 1.0 - uv.y) * materialParams.glowFlow.xy + materialParams.glowFlow.zw;
@@ -260,6 +264,9 @@ fragment {
         detailed(material, uv);
 #else
         vec4 base = texture(materialParams_baseColorMap, uv);
+#if ${CLIPPED}
+        if (base.a < materialParams.cutoff) discard;
+#endif
         vec4 mask = texture(materialParams_metallicRoughnessMap, uv);
         vec3 n = getWorldNormalVector();
         highp vec3 toCamera = materialParams.stageEye.xyz - variable_stagePosition.xyz;
