@@ -151,6 +151,7 @@ SPECTRUM_SHADER = "XAudioSpectrum/Bars"
 PLANET_SHADERS = ("XPlanet/XPlanet", "XPlanet/XPlanetAtmosphere")
 RGBM = {"encoding": "rgbm", "scale": 34.493242, "exponent": 2.2}
 GLTFPACK_FLAGS = ["-cc", "-km", "-ke"]
+LOCAL_SCALING = 1
 SCENE_GEOMETRY_FLAGS = ["-vpf", "-vp", "16", "-vtf", "-vt", "16", "-vn", "10"]
 CHARACTER_TEXTURE_LIMITS = ["-tl", "normal,attrib", "1024"]
 CHARACTER_GEOMETRY_FLAGS = ["-noq", "-kn"]
@@ -828,13 +829,24 @@ class PackBuilder:
                 copied["textureTransforms"] = {**copied.get("textureTransforms", {}), **placed}
         return materials[key]
 
+    def locally_scaled_matrix(self, index):
+        turn = np.eye(3)
+        node = index
+        while node is not None:
+            turn = node_matrix({"rotation": self.doc["nodes"][node].get("rotation", (0, 0, 0, 1))})[:3, :3] @ turn
+            node = self.parents.get(node)
+        world = np.eye(4)
+        world[:3, :3] = turn * np.array(self.doc["nodes"][index].get("scale", (1, 1, 1)))
+        world[:3, 3] = self.world_matrix(index)[:3, 3]
+        return world
+
     def bake_emitter(self, index, extras, materials, meshes):
         emitter = dict(extras["emitter"])
         self.light_as_effect(self.doc["materials"][emitter["material"]])
         material = self.material_for(emitter["material"], None, extras, materials)
         mirror = np.diag([-1.0, 1.0, 1.0, 1.0])
         emitter["material"] = self.doc["materials"][material]["name"]
-        world = self.world_matrix(index)
+        world = self.locally_scaled_matrix(index) if emitter.get("scaling") == LOCAL_SCALING else self.world_matrix(index)
         state = self.only_state(index)
         if state is not None:
             emitter["state"] = state
