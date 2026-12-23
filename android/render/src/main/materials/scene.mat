@@ -240,8 +240,8 @@ fragment {
         }
         color += reflectance * sampleEnvironment(reflect(-v, n), roughness) * materialParams.reflectionTint * occlusion;
         if (materialParams.plain > 0.5) color = base.rgb * (indirect + materialParams.lightColor * nol);
-        color = mix(color * materialParams.shadowColor.rgb, color, shadow);
         if (materialParams.snow.x > 0.0) color = coverWithSnow(color, n, v, 1.0 - saturate(max(roughness, 1.0 - occlusion)));
+        color = mix(color * materialParams.shadowColor.rgb, color, shadow);
         vec3 glowing = base.rgb;
 #if ${LAYERS} == 0
         if (materialParams.emissionPicture > 0.5) {
