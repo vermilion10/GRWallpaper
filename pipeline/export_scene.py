@@ -167,6 +167,8 @@ class SceneExporter:
         self.gltf = GltfBuilder()
         self.mesh_cache = {}
         self.animators = []
+        self.skinned = []
+        self.nodes_by_key = {}
         self.material_cache = {}
         self.texture_cache = {}
         self.lightmap_by_renderer = {}
@@ -410,11 +412,11 @@ class SceneExporter:
                 colors = colors / 255.0
             attributes["COLOR_0"] = self.gltf.add_accessor(colors.astype(np.float32), "VEC4", ARRAY_BUFFER)
 
-        if handler.m_BoneIndices and handler.m_BoneWeights and len(handler.m_BoneIndices) == count:
+        if handler.m_BoneIndices and len(handler.m_BoneIndices) == count:
             joints = np.zeros((count, 4), dtype=np.uint16)
             weights = np.zeros((count, 4), dtype=np.float32)
             source_joints = np.asarray(handler.m_BoneIndices, dtype=np.uint16).reshape(count, -1)[:, :4]
-            source_weights = np.asarray(handler.m_BoneWeights, dtype=np.float32).reshape(count, -1)[:, :4]
+            source_weights = np.asarray(handler.m_BoneWeights or [1.0] * count, dtype=np.float32).reshape(count, -1)[:, :4]
             joints[:, : source_joints.shape[1]] = source_joints
             weights[:, : source_weights.shape[1]] = source_weights
             totals = weights.sum(axis=1, keepdims=True)
@@ -811,8 +813,27 @@ class SceneExporter:
         index = len(self.gltf.doc["nodes"]) - 1
         if children:
             node["children"] = children
+        self.nodes_by_key[key_of(game_object_reader)] = index
         self.animators += [(index, c) for c in components if c.type.name == "Animator"]
+        if "mesh" in node and renderer is not None and renderer.type.name == "SkinnedMeshRenderer":
+            self.skinned.append((index, renderer))
         return index
+
+    def describe_skins(self):
+        flip = np.diag([-1.0, 1.0, 1.0, 1.0])
+        for index, reader in self.skinned:
+            renderer = reader.read()
+            try:
+                joints = [self.nodes_by_key[key_of(bone.deref().read().m_GameObject.deref())] for bone in renderer.m_Bones]
+            except Exception as error:
+                print(f"bones of {self.gltf.doc['nodes'][index]['name']}: {error!r}", file=sys.stderr)
+                continue
+            poses = renderer.m_Mesh.deref().read().m_BindPose
+            if not joints or len(poses) != len(joints):
+                continue
+            binds = [[[getattr(pose, f"e{r}{c}") for c in range(4)] for r in range(4)] for pose in poses]
+            binds = [(flip @ np.array(bind) @ flip).T.flatten().tolist() for bind in binds]
+            self.gltf.doc["nodes"][index].setdefault("extras", {})["bones"] = {"joints": joints, "binds": binds}
 
     def rigid_bone(self, renderer):
         if len(renderer.m_Bones) != 1 or not renderer.m_Bones[0] or not renderer.m_Mesh:
@@ -841,6 +862,7 @@ class SceneExporter:
         states = self.scene_states(root, root_components)
         settings = self.scene_settings(root_components)
         root_index = self.export_node(root)
+        self.describe_skins()
         self.gltf.doc["scenes"][0]["nodes"] = [root_index]
         self.gltf.doc["scenes"][0]["extras"] = {
             "source": prefab_path,

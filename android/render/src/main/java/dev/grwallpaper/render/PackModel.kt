@@ -44,6 +44,12 @@ internal class PackModel(
             props = Props(manifest.props, asset, surfaces, engine)
             mouth = Mouth(asset, renderables)
         }
+        if (manifest.type == PackType.SCENE && asset.instance.skinCount > 0) {
+            asset.getEntitiesByPrefix(SKINNED).forEach { entity ->
+                if (renderables.hasComponent(entity)) renderables.setCulling(renderables.getInstance(entity), false)
+            }
+            asset.instance.animator.updateBoneMatrices()
+        }
         clock = ClockHands(manifest.clockHands, asset, engine.transformManager)
         val waterNames = water.map { it.materialName }.toSet()
         asset.renderableEntities.map(renderables::getInstance).filter { renderable ->
@@ -94,7 +100,10 @@ internal class PackModel(
 
     fun animate(seconds: Float, state: Int, camera: ParticleCamera) {
         surfaces.forEach { it.animate(seconds) }
-        motions.forEach { if (it.advance(seconds, state)) asset.instance.animator.applyAnimation(it.index, it.time) }
+        val moved = motions.count { motion ->
+            motion.advance(seconds, state).also { if (it) asset.instance.animator.applyAnimation(motion.index, motion.time) }
+        }
+        if (moved > 0 && asset.instance.skinCount > 0) asset.instance.animator.updateBoneMatrices()
         clock?.update()
         batches.forEach { if (effects[it.materialName]?.visible != false) it.update(seconds, state, camera) }
     }
@@ -103,5 +112,6 @@ internal class PackModel(
 
     private companion object {
         const val WATER_PRIORITY = 3
+        const val SKINNED = "skinned"
     }
 }

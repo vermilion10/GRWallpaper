@@ -19,7 +19,7 @@ from PIL import Image
 
 from clock import CLOCKS, pivot, without_roll
 from modes import MODES
-from motion import MotionBaker
+from motion import MOVED, MotionBaker, decompose
 from turntable import SWITCH_ANIMATIONS, TURNTABLES, sample
 from water import MIRROR_KEYWORD, RIPPLE_SLOTS, WATER_COLORS, WATER_FLOATS, describe_water, is_water, ripple_image
 
@@ -634,17 +634,45 @@ class PackBuilder:
                 extras["active"] = False
                 extras.pop("stateActive", None)
 
+    def add_skin(self, baker, bones, nodes, joints, moving):
+        for source in bones["joints"]:
+            if source in joints:
+                continue
+            motions = baker.moving(source)
+            if motions:
+                translation, rotation, scale = (values[0].tolist() for values in baker.poses(motions[0], source))
+                moving.append((len(nodes), source, motions))
+            else:
+                translation, rotation, scale = (values[0].tolist() for values in decompose(self.world_matrix(source)[None]))
+            joints[source] = len(nodes)
+            nodes.append({"name": f"joint{source}", "translation": translation, "rotation": rotation, "scale": scale})
+        binds = self.append_floats(np.array(bones["binds"]))
+        self.doc["accessors"][binds]["type"] = "MAT4"
+        skins = self.doc.setdefault("skins", [])
+        skins.append({"joints": [joints[source] for source in bones["joints"]], "inverseBindMatrices": binds})
+        return len(skins) - 1
+
     def add_motions(self, baker, moving):
+        tracks_by_node = {}
+        for node, source, numbers in moving:
+            rest = [self.doc["nodes"][node][path] for path in ("translation", "rotation", "scale")]
+            poses = {number: baker.poses(number, source) for number in numbers}
+            changing = [
+                any(np.abs(pose[slot] - rest[slot]).max() > MOVED for pose in poses.values()) for slot in range(3)
+            ]
+            tracks_by_node[node] = (poses, changing)
         for number, motion in enumerate(baker.motions):
-            tracks = [(node, source) for node, source, numbers in moving if number in numbers]
+            tracks = [(node, *entry) for node, entry in tracks_by_node.items() if number in entry[0] and any(entry[1])]
             if not tracks:
                 continue
             samplers = []
             channels = []
             times = self.append_floats(np.array(motion["times"])[:, None])
             self.doc["accessors"][times].update(min=[0.0], max=[motion["times"][-1]])
-            for node, source in tracks:
-                for path, values in zip(("translation", "rotation", "scale"), baker.poses(number, source)):
+            for node, poses, changing in tracks:
+                for path, values, changes in zip(("translation", "rotation", "scale"), poses[number], changing):
+                    if not changes:
+                        continue
                     channels.append({"sampler": len(samplers), "target": {"node": node, "path": path}})
                     samplers.append({"input": times, "output": self.append_floats(values), "interpolation": "LINEAR"})
             state = self.modes.get("motions", {}).get(motion["name"])
@@ -664,6 +692,7 @@ class PackBuilder:
         meshes = []
         members = {}
         moving = []
+        joints = {}
         unsupported = 0
         for index, node in enumerate(self.doc["nodes"]):
             extras = node.get("extras", {})
@@ -686,7 +715,12 @@ class PackBuilder:
             if hand:
                 members.setdefault(hand["node"], []).append(len(nodes))
             motions = baker.moving(index) if pivot is None and not hand else []
-            if motions:
+            bones = extras.get("bones") if pivot is None and not hand else None
+            weighted = all("JOINTS_0" in primitive["attributes"] for primitive in mesh["primitives"])
+            if bones and weighted and any(baker.moving(joint) for joint in bones["joints"]):
+                skin = self.add_skin(baker, bones, nodes, joints, moving)
+                nodes.append({"name": f"skinned{index}", "mesh": len(meshes), "skin": skin})
+            elif motions:
                 translation, rotation, scale = (values[0].tolist() for values in baker.poses(motions[0], index))
                 moving.append((len(nodes), index, motions))
                 nodes.append({"name": f"moving{index}", "mesh": len(meshes), "translation": translation, "rotation": rotation, "scale": scale})
@@ -791,7 +825,7 @@ class PackBuilder:
                 self.doc["materials"][materials[key]]["extras"]["scroll"] = scroll
             if placed:
                 copied = self.doc["materials"][materials[key]]["extras"]
-                copied["transforms"] = {**copied.get("transforms", {}), **placed}
+                copied["textureTransforms"] = {**copied.get("textureTransforms", {}), **placed}
         return materials[key]
 
     def bake_emitter(self, index, extras, materials, meshes):

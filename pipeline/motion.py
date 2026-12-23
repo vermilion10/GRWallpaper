@@ -9,6 +9,7 @@ from timeline import ACTIVE_ATTRIBUTE, GAME_OBJECT_CLASS, TRANSFORM_CLASS, TRANS
 FAST_RATE = 30
 SLOW_RATE = 10
 SLOW_SECONDS = 8.0
+MOVED = 1e-4
 STILL = 1e-4
 PATHS = {1: "translation", 2: "rotation", 3: "scale", 4: "euler"}
 

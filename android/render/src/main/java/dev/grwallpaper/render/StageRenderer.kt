@@ -276,7 +276,7 @@ internal class StageRenderer(
         val loader = ResourceLoader(engine, false)
         check(loader.asyncBeginLoad(asset)) { "${manifest.name} could not be loaded" }
         val pending = LoadingModel(PackModel(manifest, asset, provider.takeCreated(), environments, lut, emitters), loader)
-        val variants = if (manifest.type == PackType.CHARACTER) Material.UserVariantFilterBit.SKINNING else 0
+        val variants = if (asset.instance.skinCount > 0) Material.UserVariantFilterBit.SKINNING else 0
         val shaders = provider.takeUsed()
         pending.shadersLeft = shaders.size
         shaders.forEach { it.compile(Material.CompilerPriorityQueue.HIGH, variants, handler) { pending.shadersLeft-- } }
