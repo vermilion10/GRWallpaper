@@ -182,6 +182,15 @@ internal class GrMaterialProvider(
         instance.setParameter("snow", 0f, 0f, 0f, 0f)
         instance.setParameter("emissionPicture", if (extras.hasEmissionPicture) 1f else 0f)
         instance.setVector4("emissionFlow", extras.transform(EMISSION_PICTURE))
+        instance.setParameter(
+            "film",
+            extras.float("_ThinFlim_LightSpan"),
+            extras.float("_ThinFlim_LightOffset"),
+            extras.float("_ThinFlim_Saturation"),
+            extras.float("_ThinFlim_Birghness"),
+        )
+        instance.setParameter("filmRange", extras.float("_ThinFlim_ValidRange"))
+        instance.setParameter("softHighlight", extras.float("_SpecularRange"))
         instance.setParameter("snowOnSurface", if ("_XSNOW_MASK" in extras.keywords) 1f else 0f)
         instance.setVector4("snowTransform", extras.vector("_SnowMaskST", floatArrayOf(1f, 1f, 0f, 0f)))
         val snowDrift = extras.vector("_SnowWorldUvOffset", FloatArray(4))

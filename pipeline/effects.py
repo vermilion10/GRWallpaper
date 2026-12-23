@@ -4,6 +4,7 @@ import numpy as np
 from UnityPy.helpers.MeshHelper import MeshHandler
 
 SAMPLES = 12
+BILLBOARD_MODE = 0
 MESH_MODE = 4
 MAX_MESH_TRIANGLES = 160
 MAX_SIMPLIFIED_TRIANGLES = 1000
@@ -140,6 +141,12 @@ def quad_mesh():
     return positions, corners + 0.5, np.ones((4, 4)), np.array(QUAD_TRIANGLES)
 
 
+def pivot(render):
+    if render["m_RenderMode"] != BILLBOARD_MODE:
+        return [0.0, 0.0, 0.0]
+    return [render["m_Pivot"][axis] for axis in "xyz"]
+
+
 def is_static(system, render):
     initial = system["InitialModule"]
     moving = initial["startSpeed"]["scalar"] != 0 or initial["gravityModifier"]["scalar"] != 0
@@ -169,7 +176,7 @@ def static_geometry(system, render, mesh_pointer):
     color = middle(color_range(initial["startColor"]))
     if system["ColorModule"]["enabled"]:
         color = color * middle(color_range(system["ColorModule"]["gradient"]))
-    return positions * np.array(scale), uv, colors * color, triangles
+    return (positions + np.array(pivot(render))) * np.array(scale), uv, colors * color, triangles
 
 
 def emitter(system, render, mesh_pointer):
@@ -198,6 +205,8 @@ def emitter(system, render, mesh_pointer):
             "velocityScale": render["m_VelocityScale"],
         },
     }
+    if any(pivot(render)):
+        result["render"]["pivot"] = pivot(render)
     if initial["size3D"]:
         result["sizeY"] = value_range(initial["startSizeY"])
     if initial["rotation3D"]:

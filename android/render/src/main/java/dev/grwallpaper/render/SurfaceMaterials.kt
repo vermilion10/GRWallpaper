@@ -15,7 +15,6 @@ internal class SceneSurface(
     private val instance: MaterialInstance,
     private val extras: MaterialExtras,
 ) : SurfaceMaterial {
-    private val reflectionStrength = extras.float("_CubemapIntensity", 1f)
     private val foggy = "XFOG_DISABLED" !in extras.keywords
     private val emissionFlow = extras.transform("_EmissionTex")
     private val emissionSpeed = extras.vector("_EmissionFlowSpeed", FloatArray(2))
@@ -50,6 +49,7 @@ internal class SceneSurface(
             instance.setVector("snowColor", look.snowColor)
         }
         val reflection = extras.linearColor("_CubemapColor", ONE, look.blend)
+        val reflectionStrength = extras.float("_CubemapIntensity", 1f, look.blend)
         instance.setVector(
             "reflectionTint",
             FloatArray(3) { reflection[it] * look.reflection[it] * reflectionStrength },
@@ -81,7 +81,17 @@ internal class SceneSurface(
             FloatArray(3) { emission[it] * emissionStrength },
             extras.float("_EmissionBloomFactor", 0f, blend),
         )
-        val specular = extras.linearColor("_SpecularColor", ONE)
+        if (extras.hasState("_MetallicMapScale")) {
+            instance.setParameter("metallicFactor", extras.float("_MetallicMapScale", 1f, blend))
+        }
+        if (extras.hasState("_RoughnessMapScale")) {
+            instance.setParameter("roughnessFactor", extras.float("_RoughnessMapScale", 1f, blend))
+        }
+        instance.setParameter("occlusionAndBloom", extras.float("_AOScale", 1f), extras.float("_BloomFactor", 0f, blend))
+        val bloom = extras.linearColor("_BloomModColor", ONE, blend)
+        val bloomStrength = extras.float("_BloomModIntensity", 1f, blend)
+        instance.setVector("bloomTint", FloatArray(3) { bloom[it] * bloomStrength })
+        val specular = extras.linearColor("_SpecularColor", ONE, blend)
         val specularStrength = extras.float("_SpecularIntensity", 1f, blend)
         instance.setVector("specularTint", FloatArray(3) { specular[it] * specularStrength })
         windFrequency = extras.float("_Wind_WindFrequency", 0f, blend)

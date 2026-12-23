@@ -155,6 +155,9 @@ class GltfBuilder:
         (out_dir / f"{name}.gltf").write_text(json.dumps(self.doc, indent=1), encoding="utf-8")
 
 
+OWN_LIGHT_DIRECTION = {"uimain3dxiahuo"}
+
+
 def sunlight(light):
     color = light.m_Color
     return {"color": [color.r, color.g, color.b, 1.0], "intensity": light.m_Intensity}
@@ -307,7 +310,7 @@ class SceneExporter:
         if base:
             gltf_material["pbrMetallicRoughness"]["baseColorTexture"] = base
         normal = self.texture_info(envs, "_BumpMap", normal=True)
-        if normal:
+        if normal and ("XScenePBR" not in shader or "_XBUMP" in keywords):
             gltf_material["normalTexture"] = normal
         if "_ALPHATEST_ON" in keywords or ("XScenePBR" in shader and is_two_pass_cutout(floats)):
             gltf_material["alphaMode"] = "MASK"
@@ -665,10 +668,20 @@ class SceneExporter:
                 wrapped.SkyParams = atmosphere.read_typetree(wrap=True, check_read=False).SkyParams
             sources.append((raw, wrapped))
         reference = scene_state.azimuth_reference(sources[0][0]["Info"], light)
-        return [self.export_state(index, raw, data, reference) for index, (raw, data) in enumerate(sources)]
+        main = wrapped.Info.MainLight
+        if root.read().m_Name.lower() in OWN_LIGHT_DIRECTION:
+            reference, main = 0.0, None
+        direction = self.toward_light(main.deref().read()) if main else None
+        return [self.export_state(index, raw, data, reference, direction) for index, (raw, data) in enumerate(sources)]
 
-    def export_state(self, index, raw, data, reference):
+    def toward_light(self, light):
+        forward = self.node_forward(light.m_GameObject.deref().read())
+        return [-component for component in forward]
+
+    def export_state(self, index, raw, data, reference, direction):
         state = scene_state.lighting(raw["Info"], reference)
+        if direction:
+            state["direction"] = direction
         if data.Info.MainLight:
             state.update(sunlight(data.Info.MainLight.deref().read()))
         state["fog"] = scene_state.fog(raw["Info"])

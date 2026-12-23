@@ -37,6 +37,13 @@ STATE_PROPERTIES = {
     "_EmissionBloomFactor",
     "_SpecularIntensity",
     "_CubemapColor",
+    "_CubemapIntensity",
+    "_SpecularColor",
+    "_BloomFactor",
+    "_BloomModColor",
+    "_BloomModIntensity",
+    "_MetallicMapScale",
+    "_RoughnessMapScale",
     "_Wind_WindFrequency",
     "_Wind_BlendScalar",
     "_Cutoff",
@@ -115,6 +122,16 @@ SCENE_FLOATS = {
     "_ColorMask": 15.0,
     "_SnowIntensity": 0.0,
     "_SnowSmoothness": 1.0,
+}
+KEYWORD_FLOATS = {
+    "_ThinFlimReflection": (
+        "_ThinFlim_LightSpan",
+        "_ThinFlim_LightOffset",
+        "_ThinFlim_Saturation",
+        "_ThinFlim_Birghness",
+        "_ThinFlim_ValidRange",
+    ),
+    "_QUICK_SPECULAR": ("_SpecularRange",),
 }
 OUTLINE_SHADER = "XCharacter/Outline"
 CLOTH_EFFECT_SHADER = "XCharacter/EffectCharacter"
@@ -473,8 +490,8 @@ class PackBuilder:
 
     def mark_rims(self):
         primitives = [primitive for mesh in self.doc["meshes"] for primitive in mesh["primitives"]]
-        flat = {p["material"] for p in primitives if "NORMAL" not in p["attributes"]}
-        for index in {p["material"] for p in primitives} - flat:
+        flat = {p["material"] for p in primitives if "material" in p and "NORMAL" not in p["attributes"]}
+        for index in {p["material"] for p in primitives if "material" in p} - flat:
             extras = self.doc["materials"][index]["extras"]
             if extras.get("shader") == EFFECT_SHADER and RIM_KEYWORDS & set(extras.get("keywords", [])):
                 extras["rimmed"] = True
@@ -759,6 +776,9 @@ class PackBuilder:
             if extras.get("emissionPicture"):
                 extras["transforms"] = {EMISSION_PICTURE: transforms.get(EMISSION_PICTURE, [1, 1, 0, 0])}
             extras["params"] = {k: floats.get(k, default) for k, default in SCENE_FLOATS.items()}
+            for keyword, names in KEYWORD_FLOATS.items():
+                if keyword in extras.get("keywords", []):
+                    extras["params"].update({k: floats[k] for k in names if k in floats})
             if "layers" in extras and "_Color" in colors:
                 extras["params"]["_Color"] = colors["_Color"]
             extras["params"].update({k: colors[k] for k in SCENE_COLORS if k in colors})

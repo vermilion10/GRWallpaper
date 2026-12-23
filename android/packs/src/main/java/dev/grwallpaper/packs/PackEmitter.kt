@@ -54,6 +54,7 @@ data class PackParticleRender(
     val alignment: Int = 0,
     val lengthScale: Float = 1f,
     val velocityScale: Float = 0f,
+    val pivot: List<Float> = emptyList(),
 )
 
 @Serializable

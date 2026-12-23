@@ -20,7 +20,7 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
     private val shapeMatrix = shapeTransform()
     private val particles = ArrayList<Particle>()
     private val spare = ArrayList<Particle>()
-    private val corners = source.mesh?.positions?.toFloatArray() ?: QUAD
+    private val corners = source.mesh?.positions?.toFloatArray() ?: quad(source.render.pivot)
     private val cornerUv = source.mesh?.uv?.toFloatArray() ?: QUAD_UV
     private val cornerColors = source.mesh?.colors?.takeIf { it.size == corners.size / 3 * 4 }?.toFloatArray()
     private val gravityLocal = FloatArray(3)
@@ -421,6 +421,9 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
             -0.5f, -0.5f, 0f, 0.5f, -0.5f, 0f, 0.5f, 0.5f, 0f,
             -0.5f, -0.5f, 0f, 0.5f, 0.5f, 0f, -0.5f, 0.5f, 0f,
         )
+        private fun quad(pivot: List<Float>) =
+            if (pivot.isEmpty()) QUAD else FloatArray(QUAD.size) { QUAD[it] + pivot[it % 3] }
+
         private val QUAD_UV = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 0f, 1f, 1f, 0f, 1f)
     }
 }
