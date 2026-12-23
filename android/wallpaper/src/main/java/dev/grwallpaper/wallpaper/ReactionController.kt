@@ -18,6 +18,8 @@ class ReactionController(
     private val finishTaps = Runnable(::react)
     private var voices = emptyMap<String, ByteArray>()
     private var picker: ReactionPicker? = null
+    private var reactions = emptyList<PackReaction>()
+    private var scene: String? = null
     private val wander = Runnable(::move)
     private var taps = 0
     private var active = false
@@ -47,8 +49,15 @@ class ReactionController(
     fun setCharacter(pack: LoadedPack?) {
         handler.removeCallbacks(finishTaps)
         silence()
-        picker = pack?.let { ReactionPicker(it.manifest.reactions) }
+        reactions = pack?.manifest?.reactions.orEmpty()
+        picker = ReactionPicker(reactions, scene)
         voices = pack?.voices.orEmpty()
+    }
+
+    fun setScene(id: String?) {
+        if (id == scene) return
+        scene = id
+        picker = ReactionPicker(reactions, id)
     }
 
     fun tap(x: Float, y: Float) {

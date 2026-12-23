@@ -245,10 +245,10 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         val manifest = pack.manifest
         var environments = emptyList<Texture>()
         if (manifest.type == PackType.SCENE) {
-            environments = manifest.states.mapNotNull { it.settings.environment }
+            environments = manifest.environments
                 .map { environmentTexture(engine, pack.images.getValue(it.image), it) }
             provider.manifest = manifest
-            provider.environments = environments
+            provider.environments = manifest.environments.zip(environments)
         }
         val emitters = pack.effects.mapIndexed { index, emitter -> ParticleEmitter(emitter, index) }
         val lut = manifest.postProcess?.lut?.let { imageTexture(engine, pack.images.getValue(it)) }
@@ -264,7 +264,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
             sceneModel = model
             model.manifest.camera?.let(sceneLayer::setCamera)
             waterMirror.setSurfaces(model.water, model.manifest.camera ?: PackCamera())
-            stateBlend.configure(model.manifest.stateSwitch ?: PackStateSwitch(), model.turns)
+            stateBlend.configure(model.manifest.stateSwitch ?: PackStateSwitch(), model.turns, model.manifest.states.size)
             postProcessor.configure(model.manifest.postProcess ?: PackPostProcess(), model.lut)
         } else {
             characterModel?.let(::destroyModel)
@@ -344,7 +344,7 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
             animator.applyAnimation(idle, idleTime)
         }
         keepInView(model, resting = active == null)
-        model.props?.show(sceneLayer.scene, clip?.name, active?.time ?: 0f)
+        model.props?.show(sceneLayer.scene, clip?.name ?: model.manifest.animations.idle, active?.time ?: 0f)
         springs?.simulate(delta)
         animator.updateBoneMatrices()
         model.surfaces.forEach { it.animate(delta) }

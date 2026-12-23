@@ -5,8 +5,8 @@ material {
     culling : none,
     depthWrite : false,
     flipUV : false,
-    requires : [ uv0, color ],
-    variantFilter : [ fog, vsm, ssr, stereo, skinning ],
+    requires : [ ${ATTRIBUTES} ],
+    variantFilter : [ fog, vsm, ssr, stereo ],
     parameters : [
     { type : mat3, name : baseColorUvMatrix },
     { type : mat3, name : metallicRoughnessUvMatrix },
@@ -24,8 +24,13 @@ material {
     { type : float4, name : mainColor },
     { type : float4, name : secondColor },
     { type : float4, name : tintColor },
+    { type : float4, name : fadeWeights },
+    { type : float4, name : fadeShape },
+    { type : float2, name : fadeUse },
     { type : float4, name : dissolveColor },
-    { type : float2, name : dissolveRange },
+    { type : float3, name : dissolveSettings },
+    { type : float4, name : distanceFogColor },
+    { type : float2, name : distanceFogRange },
     { type : float3, name : brightness },
     { type : float3, name : mainRemap },
     { type : float4, name : alphaSelector },
@@ -42,6 +47,9 @@ material {
     { type : float4, name : secondRotation },
     { type : float4, name : maskRotation },
     { type : float4, name : dissolveRotation },
+    { type : float4, name : rimColor },
+    { type : float4, name : rimShape },
+    { type : float2, name : rimFade },
     { type : sampler2d, name : baseColorMap },
     { type : sampler2d, name : normalMap },
     { type : sampler2d, name : metallicRoughnessMap },
@@ -65,6 +73,30 @@ fragment {
     highp vec2 placeThenShift(highp vec2 uv, highp vec4 transform, vec2 shift, vec4 rotation) {
         return place(uv, transform, vec2(0.0), rotation) + vec2(shift.x, -shift.y);
     }
+
+    float edgeFade(highp vec2 at) {
+        vec4 distances = vec4(at, 1.0 - at);
+        vec4 stepped = smoothstep(vec4(materialParams.fadeShape.x - materialParams.fadeShape.y), vec4(materialParams.fadeShape.x + materialParams.fadeShape.y), distances);
+        float amount = saturate(dot(materialParams.fadeWeights, mix(stepped, distances, materialParams.fadeShape.z)));
+        return mix(amount, 1.0 - amount, materialParams.fadeShape.w);
+    }
+
+#if ${RIM}
+    float rimAmount() {
+        float facing = dot(getWorldNormalVector(), getWorldViewVector());
+        if (materialParams.rimShape.y > 0.5) {
+            float edge = max(1.0 - abs(facing), 0.0);
+            edge = mix(edge, 1.0 - edge, materialParams.rimShape.w);
+            float width = max(materialParams.rimShape.z, 0.0001);
+            float t = saturate((edge - materialParams.rimShape.x * (1.0 + width) + width) / width);
+            return t * t * (3.0 - 2.0 * t);
+        }
+        facing = min(facing, 0.98);
+        float inner = max(materialParams.rimShape.x - abs(facing), 0.0);
+        inner *= inner;
+        return inner + inner * (1.0 - facing - inner);
+    }
+#endif
 
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
@@ -104,14 +136,33 @@ fragment {
         color.rgb *= materialParams.brightness * mix(vec3(1.0), vertexColor.rgb, materialParams.vertexColorUse.x);
         float alpha = color.a * mask * mix(1.0, vertexColor.a, materialParams.vertexColorUse.y);
 
+#if ${RIM}
+        float rim = rimAmount();
+        vec4 rimLight = vec4(materialParams.rimColor.rgb * materialParams.brightness, materialParams.rimColor.a);
+        vec4 masked = vec4(color.rgb, alpha) * rimLight * rim;
+        color.rgb = mix(color.rgb, rimLight.rgb, rim);
+        alpha = mix(alpha, rimLight.a, rim * materialParams.rimFade.x);
+        color.rgb = mix(color.rgb, masked.rgb, materialParams.rimFade.y);
+        alpha = mix(alpha, masked.a, materialParams.rimFade.y);
+#endif
+
         if (materialParams.features.w > 0.0) {
             float noise = decode(texture(materialParams_occlusionMap,
                 placeThenShift(uv, materialParams.dissolveTransform, flow * materialParams.flowTargets.z * materialParams.flowWeights.w, materialParams.dissolveRotation)).rr, materialParams.encoded.z).x;
-            float gone = smoothstep(materialParams.dissolveRange.x, materialParams.dissolveRange.y, noise);
+            if (materialParams.fadeUse.x > 0.5) {
+                float fade = edgeFade(uv);
+                noise = materialParams.fadeUse.x > 1.5 ? mix(noise, fade, materialParams.fadeUse.y) : noise * fade;
+            }
+            float softness = materialParams.dissolveSettings.x;
+            float end = mix(materialParams.dissolveSettings.y, vertexColor.a, materialParams.dissolveSettings.z) * (softness + 1.0);
+            float gone = smoothstep(end - softness, end, noise);
             color.rgb = mix(color.rgb, materialParams.dissolveColor.rgb * materialParams.brightness, materialParams.dissolveColor.a * gone);
             alpha *= 1.0 - gone;
         }
 
+        highp float distanceToCamera = dot(getWorldPosition() - getWorldCameraPosition(), -getWorldFromViewMatrix()[2].xyz);
+        float far = saturate((distanceToCamera - materialParams.distanceFogRange.x) * materialParams.distanceFogRange.y);
+        color.rgb = mix(color.rgb, materialParams.distanceFogColor.rgb, far * materialParams.distanceFogColor.a);
         material.baseColor = vec4(max(color.rgb, vec3(0.0)), saturate(alpha * 1.871) * materialParams.baseColorFactor.a);
     }
 }

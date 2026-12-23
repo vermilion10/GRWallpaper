@@ -16,19 +16,22 @@ class StateBlend {
     val isMoving: Boolean get() = turning || value != target.toFloat()
 
     private var start = 0f
+    private var wanted = 0
+    private var lastState = 1
     private var queued: Int? = null
     private var turns = false
     private var timing = PackStateSwitch()
 
-    fun configure(timing: PackStateSwitch, turns: Boolean = false) {
+    fun configure(timing: PackStateSwitch, turns: Boolean = false, states: Int = 2) {
         this.timing = timing
         this.turns = turns
-        turning = false
-        queued = null
+        lastState = (states - 1).coerceIn(0, 1)
+        switchTo(wanted, immediately = true)
     }
 
     fun switchTo(state: Int, immediately: Boolean) {
-        val next = state.coerceIn(0, 1)
+        wanted = state.coerceIn(0, 1)
+        val next = wanted.coerceAtMost(lastState)
         if (immediately) {
             target = next
             value = next.toFloat()

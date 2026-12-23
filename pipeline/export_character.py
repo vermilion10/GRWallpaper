@@ -3,6 +3,7 @@
 # dependencies = ["UnityPy>=1.25", "numpy", "Pillow"]
 # ///
 import argparse
+import copy
 import json
 import math
 import pathlib
@@ -18,6 +19,8 @@ from export_scene import ARRAY_BUFFER, SceneExporter, key_of
 from springs import CHAIN_SCRIPT, COLLIDER_SCRIPT, describe_chain, describe_collider
 
 TRANSFORM_CLASS = 4
+EFFECT_SHADERS = "XEffect/"
+RIM_KEYWORD = "_RIM"
 SKINNED_MESH_RENDERER_CLASS = 137
 FACE_SHADOW_KEYWORD = "_SHADOW_OBJECT_SPACE_NORMAL_MAP"
 MATERIAL_CURVE = 22
@@ -55,6 +58,7 @@ class CharacterExporter(SceneExporter):
         self.node_by_object = {}
         self.game_objects = []
         self.pending_skins = []
+        self.prop_materials = {}
         self.skipped_bindings = 0
 
     def export_node(self, game_object_reader):
@@ -67,7 +71,19 @@ class CharacterExporter(SceneExporter):
             for component in self.components(game_object):
                 if component.type.name == "SkinnedMeshRenderer":
                     self.pending_skins.append((index, component.read()))
+                elif component.type.name == "MonoBehaviour":
+                    self.load_glow_flow(component, node["mesh"])
         return index
+
+    def load_glow_flow(self, component, mesh):
+        name, flow = self.script_name(component)
+        if name != "XEmissionFlowController":
+            return
+        first, last = flow.Curve.m_Curve[0], flow.Curve.m_Curve[-1]
+        rate = flow.Speed * (last.value - first.value) / max(last.time - first.time, 1e-3)
+        for primitive in self.gltf.doc["meshes"][mesh]["primitives"]:
+            material = self.gltf.doc["materials"][primitive["material"]]
+            material["extras"]["glowFlow"] = [flow.SpeedX * rate, flow.SpeedY * rate]
 
     def export_reflection(self, pointer):
         reader = pointer.deref()
@@ -255,17 +271,20 @@ class CharacterExporter(SceneExporter):
             print(f"clip {clip.m_Name}: bindings use {cursor} curves, clip has {sampler.total}", file=sys.stderr)
         return floats
 
-    def find_clips(self, patterns):
-        clips = []
+    def find_clips(self, patterns, skipped=()):
+        clips = {}
         for obj in self.env.objects:
             if obj.type.name != "AssetBundle":
                 continue
             for path, info in obj.read().m_Container:
                 lowered = path.lower()
-                if lowered.endswith(".anim") and any(p in lowered for p in patterns):
-                    clips.append((path, info.asset.deref()))
-        clips.sort(key=lambda item: item[0])
-        return clips
+                name = lowered.rsplit("/", 1)[-1]
+                if not name.endswith(".anim") or any(s in name for s in skipped):
+                    continue
+                rank = max((i for i, p in enumerate(patterns) if p in lowered), default=None)
+                if rank is not None and rank >= clips.get(name, (-1,))[0]:
+                    clips[name] = (rank, path, info.asset.deref())
+        return [(path, reader) for _, path, reader in sorted(clips.values(), key=lambda clip: clip[1])]
 
     def attach_effect(self, root_index, clip_name, case, needle):
         nodes = self.gltf.doc["nodes"]
@@ -280,14 +299,47 @@ class CharacterExporter(SceneExporter):
         for index in self.subtree(nodes[parent]["children"][-1]):
             node = nodes[index]
             extras = node.pop("extras", {})
-            if "mesh" not in node or extras.get("active") is False or "particles" in extras:
+            if "mesh" not in node or not self.is_solid(node, extras, bool(clip_name)):
                 node.pop("mesh", None)
                 continue
             used |= {p["material"] for p in self.gltf.doc["meshes"][node["mesh"]]["primitives"]}
+        if clip_name:
+            used = self.separate_prop_materials(used, first_node)
         self.pending_skins = [(i, r) for i, r in self.pending_skins if i < first_node or "mesh" in nodes[i]]
-        for index in used:
+        for index in used if clip_name else ():
             materials[index]["extras"]["prop"] = True
         return {"animation": clip_name, "needle": needle, "first": first_node, "materials": sorted(used)}
+
+    def separate_prop_materials(self, used, first_node):
+        nodes, meshes, materials = (self.gltf.doc[key] for key in ("nodes", "meshes", "materials"))
+
+        def worn(node):
+            return {p["material"] for p in meshes[node["mesh"]]["primitives"] if "material" in p}
+
+        body = set().union(*(worn(node) for node in nodes[:first_node] if "mesh" in node))
+        for index in sorted(used & body):
+            if index not in self.prop_materials and not materials[index]["extras"].get("prop"):
+                self.prop_materials[index] = len(materials)
+                materials.append({**copy.deepcopy(materials[index]), "name": f"{materials[index]['name']}Prop"})
+        for node in nodes[first_node:]:
+            if "mesh" not in node or not worn(node) & self.prop_materials.keys():
+                continue
+            mesh = copy.deepcopy(meshes[node["mesh"]])
+            for primitive in mesh["primitives"]:
+                primitive["material"] = self.prop_materials.get(primitive["material"], primitive["material"])
+            node["mesh"] = len(meshes)
+            meshes.append(mesh)
+        return {self.prop_materials.get(index, index) for index in used}
+
+    def is_solid(self, node, extras, allow_rim):
+        if extras.get("active") is False or extras.get("rendererEnabled") is False or "particles" in extras:
+            return False
+        for primitive in self.gltf.doc["meshes"][node["mesh"]]["primitives"]:
+            material = self.gltf.doc["materials"][primitive["material"]]["extras"] if "material" in primitive else {}
+            glows = any(RIM_KEYWORD in keyword for keyword in material.get("keywords", []))
+            if EFFECT_SHADERS in material.get("shader", EFFECT_SHADERS) and not (allow_rim and glows):
+                return False
+        return True
 
     def subtree(self, index):
         yield index
@@ -331,7 +383,7 @@ class CharacterExporter(SceneExporter):
         kept = [i for i in range(len(keys)) if i in (0, len(keys) - 1) or changing[i - 1] or changing[i]]
         return keys[kept].tolist()
 
-    def run_character(self, needle, name, clip_patterns, frame_rate, effects=()):
+    def run_character(self, needle, name, clip_patterns, frame_rate, effects=(), skipped=()):
         prefab_path, root = self.find_prefab(needle)
         root_index = self.export_node(root)
         attached = []
@@ -345,11 +397,12 @@ class CharacterExporter(SceneExporter):
         nodes_by_hash = self.path_hashes(root_index)
 
         exported = []
-        for path, reader in self.find_clips(clip_patterns):
+        for path, reader in self.find_clips(clip_patterns, skipped):
             clip = reader.read()
             if self.export_clip(clip, nodes_by_hash, frame_rate):
                 exported.append(clip.m_Name)
-        props = [self.animate_effect(effect, frame_rate) for effect in attached]
+        shown = [effect for effect in attached if effect["materials"] and effect["animation"] in exported]
+        props = [self.animate_effect(effect, frame_rate) for effect in shown]
         springs = self.export_springs()
         self.gltf.doc["scenes"][0]["extras"] = {"source": prefab_path, "springs": springs, "props": props}
         self.gltf.write(self.out_dir, name)
@@ -375,9 +428,10 @@ def main():
         "--effect",
         action="append",
         default=[],
-        help="Object shown during one clip, as <clip>[@<node>]=<prefab path substring>",
+        help="Object shown during one clip, or always without a clip, as [<clip>][@<node>]=<prefab path substring>",
     )
     parser.add_argument("--effects-from", type=pathlib.Path, action="append", default=[], help="Directories of decrypted bundles that hold the effects")
+    parser.add_argument("--skip-clips", action="append", default=[], help="Substring of clip names to leave out")
     parser.add_argument("--fps", type=float, default=30.0)
     parser.add_argument("--output", type=pathlib.Path, required=True)
     parser.add_argument("--name", default="character")
@@ -388,7 +442,7 @@ def main():
         raise SystemExit(f"No .ab files under {args.bundles}")
     env = UnityPy.load(*files)
     exporter = CharacterExporter(env, args.output)
-    summary = exporter.run_character(args.prefab.lower(), args.name, [c.lower() for c in args.clips], args.fps, args.effect)
+    summary = exporter.run_character(args.prefab.lower(), args.name, [c.lower() for c in args.clips], args.fps, args.effect, args.skip_clips)
     print(json.dumps(summary, indent=2))
 
 

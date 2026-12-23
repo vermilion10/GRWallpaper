@@ -32,6 +32,14 @@ class ReactionPickerTest {
     }
 
     @Test
+    fun keepsSceneReactionsToTheirScene() {
+        val bound = listOf(reaction("bound", PackTrigger("tap", 1)).copy(scene = "7", animation = "wave"))
+        assertNull(ReactionPicker(bound).pick(1))
+        assertNull(ReactionPicker(bound, "8").pickMove())
+        assertEquals("bound", ReactionPicker(bound, "7").pick(1)?.id)
+    }
+
+    @Test
     fun ignoresCharactersWithoutTapReactions() {
         assertNull(ReactionPicker(listOf(reaction("idle", PackTrigger("idle", 900)))).pick(1))
     }

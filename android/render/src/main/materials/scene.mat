@@ -29,9 +29,13 @@ material {
     { type : float3, name : bloomTint },
     { type : float2, name : occlusionAndBloom },
     { type : float, name : cutoff },
+    { type : float4, name : layerTiling, precision : high },
+    { type : float4, name : layerMask },
+    { type : float, name : glowWrite },
     { type : float4, name : secondLightmapTransform, precision : high },
     { type : float2, name : rgbm },
     { type : float, name : lightmapped },
+    { type : float, name : plain },
     { type : float, name : sceneState },
     { type : float3, name : lightDirection },
     { type : float3, name : lightColor },
@@ -43,6 +47,7 @@ material {
     { type : float2, name : distanceFogRange },
     { type : float4, name : heightFogColor },
     { type : float3, name : heightFogRange },
+    { type : float2, name : fogGlow },
     { type : float4, name : wind, precision : high },
     { type : float3, name : windDirection },
     { type : float4, name : snow },
@@ -73,6 +78,29 @@ vertex {
 }
 
 fragment {
+#if ${LAYERS} > 0
+    highp vec2 layerUv(float tiling) {
+        highp vec2 at = vec2(getUV0().x, 1.0 - getUV0().y) * tiling;
+        return vec2(at.x, 1.0 - at.y);
+    }
+
+    vec4 toLinear(vec4 color) {
+        return vec4(pow(color.rgb, vec3(2.2)), color.a);
+    }
+
+    vec4 blendLayers(vec4 weights) {
+        vec4 first = texture(materialParams_baseColorMap, layerUv(materialParams.layerTiling.x));
+        vec4 second = texture(materialParams_emissiveMap, layerUv(materialParams.layerTiling.y));
+#if ${LAYERS} == 2
+        return first * weights.r + second * (1.0 - weights.r) * materialParams.tint;
+#else
+        vec4 third = toLinear(texture(materialParams_normalMap, layerUv(materialParams.layerTiling.z)));
+        vec4 fourth = toLinear(texture(materialParams_clearCoatMap, layerUv(materialParams.layerTiling.w)));
+        return first * weights.r + second * weights.g + third * weights.b + fourth * weights.a * materialParams.tint;
+#endif
+    }
+#endif
+
     vec3 decodeLightmap(vec4 texel) {
         return texel.rgb * (materialParams.rgbm.x * pow(texel.a, materialParams.rgbm.y));
     }
@@ -82,7 +110,11 @@ fragment {
         highp vec2 secondUv = uv * materialParams.secondLightmapTransform.xy + materialParams.secondLightmapTransform.zw;
         float state = materialParams.sceneState;
         vec3 first = decodeLightmap(texture(materialParams_occlusionMap, uv));
+#if ${LAYERS} == 4
+        vec3 second = first;
+#else
         vec3 second = decodeLightmap(texture(materialParams_clearCoatMap, secondUv));
+#endif
         float firstMask = texture(materialParams_clearCoatRoughnessMap, uv).r;
         float secondMask = texture(materialParams_clearCoatRoughnessMap, secondUv).g;
         return vec4(mix(first, second, state), mix(firstMask, secondMask, state));
@@ -102,8 +134,8 @@ fragment {
         float far = saturate((distanceToCamera - materialParams.distanceFogRange.x) * materialParams.distanceFogRange.y);
         float low = saturate((materialParams.heightFogRange.x - height) * materialParams.heightFogRange.y * materialParams.heightFogColor.a);
         low *= 1.0 - (1.0 - far) * materialParams.heightFogRange.z;
-        color = mix(color, vec4(materialParams.distanceFogColor.rgb, 1.0), far * materialParams.distanceFogColor.a);
-        return mix(color, vec4(materialParams.heightFogColor.rgb, 1.0), low);
+        color = mix(color, vec4(materialParams.distanceFogColor.rgb, materialParams.fogGlow.x), far * materialParams.distanceFogColor.a);
+        return mix(color, vec4(materialParams.heightFogColor.rgb, materialParams.fogGlow.y), low);
     }
 
     vec3 coverWithSnow(vec3 color, vec3 n, vec3 v) {
@@ -120,14 +152,26 @@ fragment {
 
     void material(inout MaterialInputs material) {
         highp vec2 uv = (materialParams.baseColorUvMatrix * vec3(getUV0(), 1.0)).xy;
+#if ${LAYERS} == 4
+        material.normal = vec3(0.0, 0.0, 1.0);
+#elif ${LAYERS} == 2
+        material.normal = texture(materialParams_normalMap, layerUv(materialParams.layerTiling.x)).xyz * 2.0 - 1.0;
+        material.normal.xy *= materialParams.normalScale;
+#else
         material.normal = texture(materialParams_normalMap, uv).xyz * 2.0 - 1.0;
         material.normal.xy *= materialParams.normalScale;
+#endif
         prepareMaterial(material);
 
+#if ${LAYERS} > 0
+        vec4 base = blendLayers(texture(materialParams_metallicRoughnessMap, getUV0()));
+        vec4 mask = materialParams.layerMask;
+#else
         vec4 base = texture(materialParams_baseColorMap, uv);
         base *= materialParams.tint.a < 0.0 ? materialParams.baseColorFactor : materialParams.tint;
-        ${CUTOUT}
         vec4 mask = texture(materialParams_metallicRoughnessMap, uv);
+#endif
+        ${CUTOUT}
         float roughness = mask.r * materialParams.roughnessFactor;
         float metallic = mask.g * materialParams.metallicFactor;
         float occlusion = 1.0 + materialParams.occlusionAndBloom.x * (mask.b - 1.0);
@@ -162,17 +206,18 @@ fragment {
         vec3 color = diffuse * (indirect * occlusion + materialParams.lightColor * nol);
         color += reflectance * highlight * materialParams.lightColor * nol;
         color += reflectance * sampleEnvironment(reflect(-v, n), roughness) * materialParams.reflectionTint * occlusion;
+        if (materialParams.plain > 0.5) color = base.rgb * (indirect + materialParams.lightColor * nol);
         color = mix(color * materialParams.shadowColor.rgb, color, shadow);
         if (materialParams.snow.x > 0.0) color = coverWithSnow(color, n, v);
-        color += base.rgb * materialParams.emission.rgb * mask.a;
+        color += base.rgb * materialParams.emission.rgb * mask.a * (1.0 - materialParams.plain);
         color *= materialParams.bloomTint;
         float bloom = base.a * materialParams.occlusionAndBloom.y
-            + mix(materialParams.occlusionAndBloom.y, materialParams.emission.a, mask.a);
+            + mix(materialParams.occlusionAndBloom.y, materialParams.emission.a, mask.a) * (1.0 - materialParams.plain);
         vec4 result = applyFog(vec4(max(color, vec3(0.0)), bloom));
 #if defined(BLEND_MODE_TRANSPARENT) || defined(BLEND_MODE_CUSTOM)
         material.baseColor = vec4(result.rgb * base.a, base.a);
 #else
-        material.baseColor = result;
+        material.baseColor = vec4(result.rgb, result.a * materialParams.glowWrite);
 #endif
     }
 }

@@ -13,6 +13,8 @@ internal class EffectSurface(
     private val hasSecond = key.hasEmissiveTexture && "_SECOND_TEX" in extras.keywords
     private val hasMask = key.hasMetallicRoughnessTexture && "_MASKUV0" in extras.keywords
     private val hasDissolve = key.hasOcclusionTexture && "_DISSOLUTION" in extras.keywords
+    private val dissolvesByVertex = hasDissolve && "_VERTEX_ALPHA_OFF" !in extras.keywords
+    private val foggy = "_ADDITIVE_ON" !in extras.keywords
     private val scrolls = SCROLLED.mapNotNull { (texture, parameter) ->
         extras.scroll(texture)?.takeIf { (x, y) -> x != 0f || y != 0f }
             ?.let { Scroll(parameter, extras.transform(texture), it) }
@@ -39,12 +41,35 @@ internal class EffectSurface(
             extras.float("IF_MaskFlowMapKeyword"),
             extras.float("IF_DissolutionFlowMap"),
         )
+        instance.setVector4("fadeWeights", extras.fadeWeights)
+        instance.setVector4("fadeShape", extras.fadeShape)
+        instance.setParameter(
+            "fadeUse",
+            if (!extras.fadesAtEdges) 0f else if (extras.fadeMix == null) 1f else 2f,
+            extras.fadeMix ?: 0f,
+        )
         instance.setParameter("encoded", encoded("_FlowTex"), encoded("_MaskTex"), encoded("_DissolutionTex"))
         instance.setVector4("flowWeights", extras.vector("_FlowIntensityToMultiMap", floatArrayOf(1f, 1f, 1f, 1f)))
         instance.setParameter(
             "vertexColorUse",
             if ("_VERTEX_RGB_OFF" in extras.keywords) 0f else 1f,
-            if ("_VERTEX_ALPHA_OFF" in extras.keywords) 0f else 1f,
+            if (dissolvesByVertex || "_VERTEX_ALPHA_OFF" in extras.keywords) 0f else 1f,
+        )
+    }
+
+    private fun applyRim(blend: Float) {
+        instance.setVector("rimColor", extras.linearColor("_RimColor", ONE, blend), extras.alpha("_RimColor", blend, 1f))
+        instance.setParameter(
+            "rimShape",
+            extras.float("_RimRange", 1f, blend),
+            extras.float("_RimUseAdvance"),
+            (1f - extras.float("_RimSharpness")).coerceIn(0f, 1f),
+            extras.float("_RimInverse"),
+        )
+        instance.setParameter(
+            "rimFade",
+            if ("_RIM_LERP_WITH_ALPHA" in extras.keywords) 1f else 0f,
+            if ("_RIM_MASK" in extras.keywords) 1f else 0f,
         )
     }
 
@@ -52,7 +77,8 @@ internal class EffectSurface(
 
     override fun apply(look: SceneLook) {
         val blend = look.blend
-        visible = extras.alpha("_MainTexColor", blend, 1f) * extras.alpha("_TintColor", blend, 1f) > 0f || hasSecond
+        visible = extras.alpha("_MainTexColor", blend, 1f) * extras.alpha("_TintColor", blend, 1f) > 0f || hasSecond || extras.rimmed
+        if (extras.rimmed) applyRim(blend)
         instance.setParameter(
             "features",
             if (hasFlow) max(extras.float("_FlowIntensity", 0f, blend), 1e-5f) else 0f,
@@ -64,8 +90,14 @@ internal class EffectSurface(
             instance.setVector(parameter, extras.linearColor(source, ONE, blend), extras.alpha(source, blend, 1f))
         }
         val softness = max(extras.float("_DissolutionSoftness"), 1e-4f)
-        val end = extras.float("_DissolutionThreshold", 0.5f, blend) * (softness + 1f)
-        instance.setParameter("dissolveRange", end - softness, end)
+        instance.setParameter(
+            "dissolveSettings",
+            softness,
+            extras.float("_DissolutionThreshold", 0.5f, blend),
+            if (dissolvesByVertex) 1f else 0f,
+        )
+        instance.setVector("distanceFogColor", look.distanceFogColor, if (foggy) look.distanceFogIntensity else 0f)
+        instance.setParameter("distanceFogRange", look.distanceFogStart, look.distanceFogScale)
         val brightness = extras.float("_EffectBrightness", 1f, blend)
         instance.setParameter(
             "brightness",

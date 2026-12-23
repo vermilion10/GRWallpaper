@@ -16,10 +16,15 @@ internal class SceneSurface(
     private val extras: MaterialExtras,
 ) : SurfaceMaterial {
     private val reflectionStrength = extras.float("_CubemapIntensity", 1f)
+    private val foggy = "XFOG_DISABLED" !in extras.keywords
     private var windPhase = 0f
     private var windFrequency = 0f
     private var windStrength = 0f
     private var configured = false
+
+    init {
+        instance.setParameter("plain", if ("_WORK_FLOW_PBR" in extras.keywords) 0f else 1f)
+    }
 
     override fun apply(look: SceneLook) {
         instance.setParameter("sceneState", look.blend)
@@ -28,7 +33,8 @@ internal class SceneSurface(
         instance.setVector("ambient", look.ambient, look.ambientBlend)
         instance.setVector("dynamicAmbient", look.dynamicAmbient)
         instance.setVector("shadowColor", look.shadowColor, look.shadowStrength)
-        instance.setFog(look)
+        instance.setFog(look, if (foggy) 1f else 0f)
+        instance.setParameter("fogGlow", look.distanceFogColor[3], look.heightFogColor[3])
         if (extras.snowy) {
             val smoothness = extras.float("_SnowSmoothness", 1f)
             val softness = max(smoothness * smoothness, 0.001f)
@@ -109,6 +115,21 @@ internal class ToonSurface(private val instance: MaterialInstance, extras: Mater
         List(4) { extras.linearColor(if (shadowChannels && it > 0) "$name$it" else name, ONE) }
     }
     private val isSkin = extras.float("IF_GI_SKIN") > 0.1f
+    private val flowTransform = extras.transform("_EmissionFlowMap")
+    private val flowSpeed = extras.scroll("_EmissionFlowMap")?.takeIf { rate -> rate.any { it != 0f } }
+
+    init {
+        if (detailed) placeFlow()
+    }
+
+    override fun animate(seconds: Float) {
+        val (x, y) = flowSpeed ?: return
+        flowTransform[2] = (flowTransform[2] + x * seconds) % 1f
+        flowTransform[3] = (flowTransform[3] + y * seconds) % 1f
+        placeFlow()
+    }
+
+    private fun placeFlow() = instance.setVector4("glowFlow", flowTransform)
 
     override fun apply(look: SceneLook) {
         val global = if (isSkin) look.skinShades else look.shades
@@ -207,6 +228,55 @@ internal class SparkleSurface(private val instance: MaterialInstance, extras: Ma
     }
 }
 
+internal class PlanetSurface(private val instance: MaterialInstance, extras: MaterialExtras) : SurfaceMaterial {
+    private val landSpeed = extras.float("_LandSpeed") * extras.transform("_BaseTex")[0]
+    private val cloudSpeed = extras.float("_Speed")
+    private var land = 0f
+    private var clouds = 0f
+
+    init {
+        instance.setVector("surfaceColor", extras.linearColor("_Color", ONE), extras.alpha("_Color", 0f, 0f))
+        instance.setVector("cloudColor", extras.linearColor("_CloudColor", ONE))
+        instance.setVector("cityColor", extras.linearColor("_EmisColor", ZERO), extras.alpha("_EmisColor", 0f, 0f))
+        instance.setVector("shadeColor", extras.linearColor("_IndirectColor", ZERO))
+        instance.setVector4("landTransform", extras.transform("_BaseTex"))
+        instance.setVector4("cloudTransform", extras.transform("_CloudAndEmitTex"))
+        instance.setParameter("drift", 0f, 0f)
+    }
+
+    override fun apply(look: SceneLook) {
+        instance.setVector("lightDirection", look.lightDirection)
+        instance.setVector("lightColor", look.lightColor)
+    }
+
+    override fun animate(seconds: Float) {
+        land = (land + landSpeed * seconds) % 1f
+        clouds = (clouds + cloudSpeed * seconds) % 1f
+        instance.setParameter("drift", land, clouds)
+    }
+}
+
+internal class HaloSurface(private val instance: MaterialInstance, extras: MaterialExtras) : SurfaceMaterial {
+    init {
+        listOf("broad" to "", "narrow" to "2").forEach { (name, suffix) ->
+            instance.setTint("${name}Color", extras, "_AtmosphereColor$suffix")
+            instance.setTint("${name}EdgeColor", extras, "_EdgeColor$suffix")
+            instance.setParameter(
+                "${name}Shape",
+                extras.float("_Edge$suffix"),
+                max(extras.float("_Smooth$suffix"), 0.001f),
+                extras.float("_ShadowEdge$suffix"),
+                max(extras.float("_ShadowSmooth$suffix"), 0.001f),
+            )
+        }
+    }
+
+    override fun apply(look: SceneLook) = instance.setVector("lightDirection", look.lightDirection)
+
+    private fun MaterialInstance.setTint(name: String, extras: MaterialExtras, color: String) =
+        setVector(name, extras.linearColor(color, ZERO), extras.alpha(color, 0f, 0f))
+}
+
 internal fun MaterialInstance.setChannels(name: String, value: (Int) -> FloatArray) {
     val values = FloatArray(16)
     repeat(4) { value(it).copyInto(values, it * 4) }
@@ -218,10 +288,10 @@ private fun MaterialInstance.setStage(camera: StageCamera) {
     setVector("stageEye", camera.eye, camera.near)
 }
 
-internal fun MaterialInstance.setFog(look: SceneLook) {
-    setVector("distanceFogColor", look.distanceFogColor, look.distanceFogIntensity)
+internal fun MaterialInstance.setFog(look: SceneLook, strength: Float = 1f) {
+    setVector("distanceFogColor", look.distanceFogColor, look.distanceFogIntensity * strength)
     setParameter("distanceFogRange", look.distanceFogStart, look.distanceFogScale)
-    setVector("heightFogColor", look.heightFogColor, look.heightFogIntensity)
+    setVector("heightFogColor", look.heightFogColor, look.heightFogIntensity * strength)
     setParameter("heightFogRange", look.heightFogStart, look.heightFogScale, look.heightFogImpact)
 }
 

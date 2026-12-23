@@ -96,7 +96,7 @@ fragment {
         highp vec2 view = vec2(aside / ahead * materialParams.depthView.z + 0.5, -toSurface.y / ahead);
         float depth = textureLod(materialParams_occlusionMap, clamp(view, 0.0, 1.0), 0.0).r * materialParams.depthView.w;
         float edge = saturate(depth / materialParams.edgeRange);
-        float deep = pow(smoothstep(0.0, 1.0, saturate((depth - materialParams.depthCurve.x) * materialParams.depthCurve.y)), materialParams.depthCurve.z);
+        float deep = pow(max(smoothstep(0.0, 1.0, saturate((depth - materialParams.depthCurve.x) * materialParams.depthCurve.y)), 0.0001), materialParams.depthCurve.z);
 
         vec2 broad = broadSlope(materialParams.broadOffset.xy) + broadSlope(materialParams.broadOffset.zw);
         vec2 fine = fineSlope(materialParams.fineOffset.xy) + fineSlope(materialParams.fineOffset.zw);

@@ -44,10 +44,25 @@ internal class MaterialExtras private constructor(source: JsonObject) {
         source.list("secondLightmapTransform").floats().takeIf { it.size == 4 } ?: identityTransform
     val windLimits = source.list("windLimits").floats().takeIf { it.size == 2 }
     val ramp = source.primitive("ramp")?.contentOrNull
+    val rimmed = source.primitive("rimmed")?.booleanOrNull ?: false
     val snowy = source.primitive("snow")?.booleanOrNull ?: false
+    val reflection = source.primitive("reflection")?.contentOrNull?.toIntOrNull()
+    val layerMask = source.list("layerMask").floats().takeIf { it.size == 4 }?.toFloatArray() ?: floatArrayOf(1f, 0f, 1f, 0f)
+    val layers = source.primitive("layers")?.contentOrNull?.toIntOrNull() ?: 0
     val isProp = source.primitive("prop")?.booleanOrNull ?: false
     val facing = source.primitive("facing")?.contentOrNull
-    val isDetailedCharacter = keywords.any { it in DETAIL_KEYWORDS }
+    val overlay = source.primitive("overlay")?.contentOrNull
+    val isDetailedCharacter = overlay != null || keywords.any { it in DETAIL_KEYWORDS }
+    val fadesAtEdges = "_USE_UV_INTENSITY_MASK" in keywords && float("_UVIntensityMaskApplyDissolve") > 0f
+    val fadeWeights = vector("_UVIntensityMaskApplyDissolveParam", FloatArray(4))
+    val fadeShape = floatArrayOf(
+        float("_UVIntensityMaskStepMiddle", 0.5f),
+        float("_UVIntensityMaskStepSoft", 0.5f).coerceAtLeast(1e-4f),
+        float("_UVIntensityMaskLinear"),
+        float("_UVIntensityMaskApplyDissolveInvert"),
+    )
+    val fadeMix =
+        if (float("_UVIntensityMaskApplyDissolveUseLerp") > 0f) float("_UVIntensityMaskApplyDissolveLerpValue", 0.5f) else null
     val waterPlane = water.list("plane").floats().takeIf { it.size == 4 }?.toFloatArray()
     val waterDepthView = water.list("depthView").floats().takeIf { it.size == 4 }?.toFloatArray() ?: noDepthView
     val waterMirrors = water.primitive("mirror")?.booleanOrNull ?: false
@@ -103,6 +118,7 @@ internal class MaterialExtras private constructor(source: JsonObject) {
             "_MASK_UV2",
             "_ALBEDO_DETAIL",
             "_SHADOW_OBJECT_SPACE_NORMAL_MAP",
+            "_USE_EMISSION_FLOWING",
         )
 
         fun parse(text: String?) = MaterialExtras(parseObject(text))

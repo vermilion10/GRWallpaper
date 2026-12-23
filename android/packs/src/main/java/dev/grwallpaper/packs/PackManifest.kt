@@ -21,6 +21,7 @@ data class PackManifest(
     val id: String,
     val name: String,
     val description: String = "",
+    val coating: PackCoating? = null,
     val model: String,
     val thumb: String? = null,
     val camera: PackCamera? = null,
@@ -31,6 +32,8 @@ data class PackManifest(
     val lightmaps: PackLightmaps = PackLightmaps(),
     val skyFromWorld: List<Float>? = null,
     val postProcess: PackPostProcess? = null,
+    val clockHands: List<PackClockHand> = emptyList(),
+    val reflections: List<PackEnvironment> = emptyList(),
     val effects: String? = null,
     val music: PackMusic? = null,
     val voiceLanguage: String? = null,
@@ -40,7 +43,11 @@ data class PackManifest(
     val props: List<PackProp> = emptyList(),
 ) {
     val images: List<String>
-        get() = (states.mapNotNull { it.settings.environment?.image } + listOfNotNull(postProcess?.lut)).distinct()
+        get() = (environments.map { it.image } + listOfNotNull(postProcess?.lut)).distinct()
+
+    val environments: List<PackEnvironment> get() = states.mapNotNull { it.settings.environment } + reflections
+
+    val group: String get() = coating?.group ?: id
 
     val voiceFiles: List<String> get() = reactions.mapNotNull { it.voice }.distinct()
 
@@ -54,6 +61,9 @@ data class PackManifest(
         }
     }
 }
+
+@Serializable
+data class PackCoating(val group: String, val name: String, val order: Int = 0)
 
 @Serializable
 data class PackMusic(val file: String, val name: String = "")
@@ -116,8 +126,36 @@ data class PackClock(val dayHour: Int = 6, val nightHour: Int = 18) {
 }
 
 @Serializable
+data class PackBattery(val low: Float = 0.2f) {
+    fun stateAt(level: Float, charging: Boolean) = if (level <= low && !charging) 1 else 0
+}
+
+@Serializable
+enum class HandKind {
+    @SerialName("hour")
+    HOUR,
+
+    @SerialName("minute")
+    MINUTE,
+
+    @SerialName("second")
+    SECOND,
+    ;
+
+    fun degreesAt(hour: Int, minute: Int, second: Int): Float = when (this) {
+        SECOND -> second * 6f
+        MINUTE -> minute * 6f + second * 0.1f
+        HOUR -> hour % 12 * 30f + minute * 0.5f + second / 120f
+    }
+}
+
+@Serializable
+data class PackClockHand(val node: String, val hand: HandKind, val center: List<Float>, val axis: List<Float>)
+
+@Serializable
 data class PackStateSwitch(
     val clock: PackClock? = null,
+    val battery: PackBattery? = null,
     val tiltDegrees: Float = 20f,
     val uprightLimitDegrees: Float = 60f,
     val checkSeconds: Float = 0.5f,
@@ -269,6 +307,7 @@ data class PackReaction(
     val text: String = "",
     val voice: String? = null,
     val triggers: List<PackTrigger> = emptyList(),
+    val scene: String? = null,
 )
 
 @Serializable

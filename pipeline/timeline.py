@@ -74,6 +74,8 @@ class StateTimelines:
     def read_director(self, director, state):
         bindings = {key_of(b.key.deref()): b.value for b in director.m_SceneBindings if b.key and b.value}
         references = {name: pointer for name, pointer in director.m_ExposedReferences.m_References}
+        if not director.m_PlayableAsset:
+            return
         asset = director.m_PlayableAsset.deref().read_typetree(wrap=True)
         for track in asset.m_Tracks:
             self.read_track(track.deref(), bindings, references, state)

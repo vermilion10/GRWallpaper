@@ -17,6 +17,7 @@ import zipfile
 import numpy as np
 from PIL import Image
 
+from clock import CLOCKS, pivot, without_roll
 from turntable import SWITCH_ANIMATIONS, TURNTABLES, sample
 from water import MIRROR_KEYWORD, RIPPLE_SLOTS, WATER_COLORS, WATER_FLOATS, describe_water, is_water, ripple_image
 
@@ -56,6 +57,8 @@ EFFECT_SHADER = "XEffect/Effect"
 LINEAR_FILTER = 9729
 UNBATCHED_EFFECT_SHADER = "XEffect/EffectNoBatching"
 CLOCK_SCENE = "2"
+BATTERY_SCENE = "1"
+LOW_BATTERY = 0.2
 CLOCK_KEYS = (("BackgroundChangeTimeEnd", "6:00:00"), ("BackgroundChangeTimeStr", "18:00:00"))
 EFFECT_SLOTS = {"_FlowTex": "normalTexture", "_MaskTex": "metallicRoughnessTexture", "_SecondTex": "emissiveTexture", "_DissolutionTex": "occlusionTexture"}
 EFFECT_FLOATS = (
@@ -72,6 +75,10 @@ EFFECT_FLOATS = (
     "_DissolutionSoftness",
     "_CustomAlpha",
     "_DstBlend",
+    "_RimRange",
+    "_RimUseAdvance",
+    "_RimSharpness",
+    "_RimInverse",
 )
 EFFECT_COLORS = (
     "_MainTexColor",
@@ -86,6 +93,7 @@ EFFECT_COLORS = (
     "_SecondRotationParams",
     "_MaskRotationParams",
     "_DissolutionRotationParams",
+    "_RimColor",
 )
 SKY_SHADER = "XSkybox/XAtmosphere"
 WIND_KEYWORD = "_VEGETATION_WIND"
@@ -106,20 +114,39 @@ SCENE_FLOATS = {
     "_SnowIntensity": 0.0,
     "_SnowSmoothness": 1.0,
 }
+OUTLINE_SHADER = "XCharacter/Outline"
+CLOTH_EFFECT_SHADER = "XCharacter/EffectCharacter"
+FADING_KEYWORDS = {"_ALPHABLEND_ON", "_CHARACTER_DISSOLUTION", "_USE_UV_INTENSITY_MASK"}
 SNOW_KEYWORDS = {"_XSNOW_MASK", "_XSNOW_NOISE"}
 SCENE_COLORS = ("_SnowMaskST", "_SnowWorldUvOffset", "_EmissionColor", "_SpecularColor", "_CubemapColor", "_BloomModColor", "_Wind_Dir")
 INDEX_TYPES = {5121: "<u1", 5123: "<u2", 5125: "<u4"}
 CHANNEL_KEYWORDS = {"_MUTLI_CHANEL_SKIN", "_MUTLI_CHANEL_SHADOW_COLOR"}
 DETAIL_TEXTURES = ("_PBRMask", "_DetailMap")
+GLASS_PANE_KEYWORD = "_XTRANSPARENT_PARALLAX"
+GLOW_FLOW_KEYWORD = "_USE_EMISSION_FLOWING"
+GLOW_FLOW_TEXTURE = "_EmissionFlowMap"
+RIM_KEYWORDS = {"_RIM_LERP", "_RIM_LERP_WITH_ALPHA", "_RIM_MASK"}
 SECOND_UV_KEYWORDS = {"_MASK_UV2", "_ALBEDO_DETAIL", *CHANNEL_KEYWORDS}
 LAYER_SUFFIXES = ("OL", "SK")
 SPARKLE_SHADER = "XCharacter/CharacterSparkle"
 SCENE_UNLOCK_CONDITION = "11117"
 MUSIC_BITRATE = "128k"
 VOICE_BITRATE = "48k"
+DEFAULT_POST_PROCESS = {
+    "exposure": 13.0,
+    "contrast": 1.8,
+    "sceneFactor": 0.25,
+    "bloomFactor": 1.0,
+    "bloomThreshold": 0.3,
+    "bloomScale": 1.0,
+    "bloomWeights": [0.35, 0.35, 0.35, 0.5],
+}
+LAYER_KEYWORDS = {"_XT2M": 2, "_XT4M": 4}
+PLANET_SHADERS = ("XPlanet/XPlanet", "XPlanet/XPlanetAtmosphere")
 RGBM = {"encoding": "rgbm", "scale": 34.493242, "exponent": 2.2}
 GLTFPACK_FLAGS = ["-cc", "-km", "-ke"]
 SCENE_GEOMETRY_FLAGS = ["-vpf", "-vp", "16", "-vtf", "-vt", "16", "-vn", "10"]
+CHARACTER_TEXTURE_LIMITS = ["-tl", "normal,attrib", "1024"]
 CHARACTER_GEOMETRY_FLAGS = ["-noq", "-kn"]
 
 
@@ -145,13 +172,18 @@ def gltfpack_command(explicit):
     return [npx, "--yes", "gltfpack"]
 
 
+def linear_rgba(color):
+    return [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in color[:3]] + [color[3]]
+
+
 class PackBuilder:
-    def __init__(self, export_dir, staging, gltfpack, compress_textures):
+    def __init__(self, export_dir, staging, gltfpack, compress_textures, texture_size=None):
         self.export_dir = pathlib.Path(export_dir)
         self.staging = pathlib.Path(staging)
         self.gltfpack = gltfpack
         self.unfiltered = {}
         self.compress_textures = compress_textures
+        self.texture_size = texture_size
         source = next(self.export_dir.glob("*.gltf"), None)
         if source is None:
             raise SystemExit(f"No .gltf in {self.export_dir}")
@@ -161,6 +193,7 @@ class PackBuilder:
         self.wind = []
         self.emitters = []
         self.turntable = {}
+        self.clock_hands = {}
         self.shadowmasks = {}
         self.world = {}
         for material in self.doc["materials"]:
@@ -199,6 +232,18 @@ class PackBuilder:
             if is_water(material):
                 self.assign_water_textures(material, textures)
                 continue
+            if material.get("extras", {}).get("shader") in PLANET_SHADERS:
+                self.assign_planet_textures(material, textures)
+                continue
+            if GLASS_PANE_KEYWORD in material.get("extras", {}).get("keywords", []):
+                extras = material["extras"]
+                pane = linear_rgba(extras["colors"].get("_TransparentParralaxColor", [1, 1, 1, 1]))
+                blend = extras["floats"].get("_TransparentParralaxBlend", 0)
+                tint = pbr.get("baseColorFactor", [1, 1, 1, 1])
+                pbr["baseColorFactor"] = [a + (b - a) * blend for a, b in zip(tint, pane)]
+            if LAYER_KEYWORDS.keys() & set(material.get("extras", {}).get("keywords", [])):
+                self.assign_layer_textures(material, textures)
+                continue
             mask = next((textures[k] for k in MASK_TEXTURES if k in textures), None)
             if mask is not None:
                 pbr["metallicRoughnessTexture"] = {"index": mask}
@@ -211,6 +256,13 @@ class PackBuilder:
                 material["extras"]["ramp"] = ramp
             if "XCharacter/Character-" in material["extras"].get("shader", ""):
                 self.assign_character_textures(material, textures, ramp)
+            elif material["extras"].get("shader") == CLOTH_EFFECT_SHADER and "_PBR" in material["extras"]["keywords"]:
+                if "baseColorTexture" not in pbr and "_Effect_MainTex" in textures:
+                    pbr["baseColorTexture"] = {"index": textures["_Effect_MainTex"]}
+                self.assign_character_textures(material, textures, ramp)
+                if FADING_KEYWORDS <= set(material["extras"]["keywords"]):
+                    material["alphaMode"] = "BLEND"
+                    material.pop("alphaCutoff", None)
             elif material["extras"].get("shader") == SPARKLE_SHADER:
                 material["alphaMode"] = "BLEND"
                 pbr.get("baseColorTexture", {}).pop("extensions", None)
@@ -228,26 +280,90 @@ class PackBuilder:
                 "clearcoatTexture": {"index": reflection},
             }
             self.use_extension("KHR_materials_clearcoat")
+        self.assign_overlay(material, textures, matcap)
+        if GLOW_FLOW_KEYWORD in material["extras"]["keywords"] and GLOW_FLOW_TEXTURE in textures:
+            coat = material.setdefault("extensions", {}).setdefault("KHR_materials_clearcoat", {"clearcoatFactor": 1})
+            coat["clearcoatRoughnessTexture"] = {"index": textures[GLOW_FLOW_TEXTURE]}
+            coat["clearcoatRoughnessFactor"] = 1
+            self.use_extension("KHR_materials_clearcoat")
+            transform = material["extras"].get("textureTransforms", {}).get(GLOW_FLOW_TEXTURE)
+            if transform:
+                material["extras"]["transforms"] = {GLOW_FLOW_TEXTURE: transform}
+            material["extras"]["scroll"] = {GLOW_FLOW_TEXTURE: material["extras"].get("glowFlow", [0, 0])}
         if SECOND_UV_KEYWORDS & set(material["extras"]["keywords"]):
             material["pbrMetallicRoughness"]["baseColorTexture"]["texCoord"] = 0
             slot = material.get("emissiveTexture") or material["pbrMetallicRoughness"].get("metallicRoughnessTexture")
             slot["texCoord"] = 1
+
+    def assign_overlay(self, material, textures, matcap):
+        if all(name in textures for name in DETAIL_TEXTURES) and "_ALBEDO_DETAIL" in material["extras"]["keywords"]:
+            kind, index = "detail", textures["_DetailMap"]
+        elif matcap is not None and "_CubeMap" in textures and "_USE_MATCAP" in material["extras"]["keywords"]:
+            kind, index = "matcap", matcap
+        else:
+            return
+        material.setdefault("extensions", {})["KHR_materials_sheen"] = {
+            "sheenColorFactor": [1, 1, 1],
+            "sheenColorTexture": {"index": index},
+        }
+        material["extras"]["overlay"] = kind
+        self.use_extension("KHR_materials_sheen")
 
     def assign_channels(self):
         for mesh in self.doc["meshes"]:
             for primitive in mesh["primitives"]:
                 attributes = dict(primitive["attributes"])
                 channels = attributes.pop("TEXCOORD_2", None)
+                third = attributes.pop("TEXCOORD_3", None)
                 keywords = self.doc["materials"][primitive["material"]]["extras"].get("keywords", [])
                 if channels is not None and CHANNEL_KEYWORDS & set(keywords):
                     attributes["TEXCOORD_1"] = channels
+                if third is not None and "_CHARACTER_DISSOLUTION_UV3" in keywords:
+                    attributes["TEXCOORD_1"] = third
                 primitive["attributes"] = attributes
+
+    def silhouettes(self):
+        names = set()
+        for node in self.doc["nodes"]:
+            primitives = self.doc["meshes"][node["mesh"]]["primitives"] if "mesh" in node else []
+            shaders = {self.doc["materials"][p["material"]]["extras"].get("shader") for p in primitives if "material" in p}
+            if shaders == {OUTLINE_SHADER}:
+                names.add(node["name"])
+        return names
 
     def hide_nodes(self, names):
         for node in self.doc["nodes"]:
             if node["name"] in names:
                 node.pop("mesh", None)
                 node.pop("skin", None)
+        for animation in self.doc.get("animations", []):
+            animation["channels"] = [
+                channel
+                for channel in animation["channels"]
+                if channel["target"]["path"] != "weights" or "mesh" in self.doc["nodes"][channel["target"]["node"]]
+            ]
+
+    def separate_parts(self, shown):
+        separated = {}
+        materials_by_animation = {}
+        for node in self.doc["nodes"]:
+            if node["name"] not in shown or "mesh" not in node:
+                continue
+            animations = shown[node["name"]]
+            mesh = copy.deepcopy(self.doc["meshes"][node["mesh"]])
+            for primitive in mesh["primitives"]:
+                key = (primitive["material"], tuple(animations))
+                if key not in separated:
+                    material = copy.deepcopy(self.doc["materials"][primitive["material"]])
+                    material["name"] = f"{material['name']}@{len(separated)}"
+                    separated[key] = len(self.doc["materials"])
+                    self.doc["materials"].append(material)
+                    for animation in animations:
+                        materials_by_animation.setdefault(animation, []).append(material["name"])
+                primitive["material"] = separated[key]
+            node["mesh"] = len(self.doc["meshes"])
+            self.doc["meshes"].append(mesh)
+        return [{"animation": a, "materials": names, "fade": []} for a, names in sorted(materials_by_animation.items())]
 
     def assign_effect_textures(self, material, textures):
         pbr = material["pbrMetallicRoughness"]
@@ -287,20 +403,83 @@ class PackBuilder:
             (pbr if slot == "metallicRoughnessTexture" else material)[slot] = {"index": self.add_texture(target)}
         material["alphaMode"] = "BLEND"
 
+    def assign_planet_textures(self, material, textures):
+        pbr = material["pbrMetallicRoughness"]
+        material.pop("normalTexture", None)
+        if "_BaseTex" in textures:
+            pbr["baseColorTexture"] = {"index": textures["_BaseTex"]}
+        if "_CloudAndEmitTex" in textures:
+            pbr["metallicRoughnessTexture"] = {"index": textures["_CloudAndEmitTex"]}
+        if "_RampTex" in textures:
+            material["occlusionTexture"] = {"index": textures["_RampTex"]}
+
+    def assign_layer_textures(self, material, textures):
+        pbr = material["pbrMetallicRoughness"]
+        keywords = material["extras"]["keywords"]
+        layers = max(count for keyword, count in LAYER_KEYWORDS.items() if keyword in keywords)
+        material.pop("normalTexture", None)
+        material["extras"]["layers"] = layers
+        material["emissiveFactor"] = [1, 1, 1]
+        pbr["roughnessFactor"] = 1
+        slots = {"_Splat0": (pbr, "baseColorTexture"), "_Control": (pbr, "metallicRoughnessTexture"), "_Splat1": (material, "emissiveTexture")}
+        if layers == 4:
+            slots["_Splat2"] = (material, "normalTexture")
+            coat = {"clearcoatFactor": 1, "clearcoatRoughnessFactor": 1}
+            slots["_Splat3"] = (coat, "clearcoatTexture")
+            material.setdefault("extensions", {})["KHR_materials_clearcoat"] = coat
+            self.use_extension("KHR_materials_clearcoat")
+        else:
+            slots["_BumpSplat0"] = (material, "normalTexture")
+        for name, (owner, slot) in slots.items():
+            if name in textures:
+                owner[slot] = {"index": textures[name]}
+        if "_WORK_FLOW_PBR" in keywords and "_MaskMap" in textures:
+            material["extras"]["layerMask"] = self.average_color(textures["_MaskMap"])
+
+    def average_color(self, texture):
+        uri = self.doc["images"][self.doc["textures"][texture]["source"]]["uri"]
+        with Image.open(self.export_dir / uri) as image:
+            pixels = np.asarray(image.convert("RGBA"), dtype=np.float32)
+        return [round(float(value) / 255, 4) for value in pixels.reshape(-1, 4).mean(axis=0)]
+
+    def collect_reflections(self):
+        reflections = []
+        for material in self.doc["materials"]:
+            own = material["extras"].pop("ownReflection", None)
+            if own is None:
+                continue
+            if own not in reflections:
+                reflections.append(own)
+                self.copy_image(own["image"], own["image"])
+            material["extras"]["reflection"] = reflections.index(own)
+        return reflections
+
     def add_texture(self, name):
         self.doc["images"].append({"uri": f"textures/{name}", "name": pathlib.Path(name).stem})
         self.doc["textures"].append({"source": len(self.doc["images"]) - 1, "sampler": 0})
         return len(self.doc["textures"]) - 1
+
+    def mark_rims(self):
+        primitives = [primitive for mesh in self.doc["meshes"] for primitive in mesh["primitives"]]
+        flat = {p["material"] for p in primitives if "NORMAL" not in p["attributes"]}
+        for index in {p["material"] for p in primitives} - flat:
+            extras = self.doc["materials"][index]["extras"]
+            if extras.get("shader") == EFFECT_SHADER and RIM_KEYWORDS & set(extras.get("keywords", [])):
+                extras["rimmed"] = True
 
     def separate_color_and_data(self):
         color_sources = set()
         data_slots = []
         for material in self.doc.get("materials", []):
             pbr = material.get("pbrMetallicRoughness", {})
-            for owner, key in ((pbr, "baseColorTexture"), (material, "emissiveTexture")):
+            extensions = material.get("extensions", {})
+            coat = extensions.get("KHR_materials_clearcoat", {})
+            sheen = extensions.get("KHR_materials_sheen", {})
+            for owner, key in ((pbr, "baseColorTexture"), (material, "emissiveTexture"), (sheen, "sheenColorTexture")):
                 if key in owner:
                     color_sources.add(self.doc["textures"][owner[key]["index"]]["source"])
-            for owner, key in ((pbr, "metallicRoughnessTexture"), (material, "normalTexture"), (material, "occlusionTexture")):
+            data = ((pbr, "metallicRoughnessTexture"), (material, "normalTexture"), (material, "occlusionTexture"))
+            for owner, key in (*data, (coat, "clearcoatTexture"), (coat, "clearcoatRoughnessTexture")):
                 if key in owner:
                     data_slots.append(owner[key])
         copies = {}
@@ -372,6 +551,25 @@ class PackBuilder:
             description["mirror"] = MIRROR_KEYWORD in material["extras"].get("keywords", [])
             material["extras"]["water"] = description
 
+    def assign_clock(self, clock):
+        nodes = self.doc["nodes"]
+        for node in nodes:
+            if node.get("name") in clock["hidden"]:
+                node.setdefault("extras", {})["active"] = False
+        hands = []
+        for index, node in enumerate(nodes):
+            rigid = node.get("extras", {}).get("rigid")
+            hand = clock["hands"].get(rigid["bone"]) if rigid else None
+            if hand is None or not self.ancestor_in(index, (clock["root"],)):
+                continue
+            bone = next(i for i, n in enumerate(nodes) if n.get("name") == rigid["bone"] and self.ancestor_in(i, (clock["root"],)))
+            nodes[bone]["rotation"] = without_roll(nodes[bone].get("rotation", [0, 0, 0, 1]))
+            self.world.clear()
+            world = self.world_matrix(bone)
+            self.clock_hands[index] = {"node": f"clock_{hand}", "hand": hand, **pivot(world)}
+            hands.append((index, world @ np.array(rigid["bind"]).reshape(4, 4).T))
+        self.world.update(hands)
+
     def world_triangles(self, index, primitive):
         positions = self.read_floats(primitive["attributes"]["POSITION"], 3)
         world = self.world_matrix(index)
@@ -402,17 +600,18 @@ class PackBuilder:
             roots.append(len(nodes))
             nodes.append({"name": name, "children": children})
         self.doc["animations"] = []
-        for turn, animation in enumerate(SWITCH_ANIMATIONS if pivots else ()):
+        turning = {name: node for name, node in pivots.items() if name in self.turntable.get("pivots", {})}
+        for turn, animation in enumerate(SWITCH_ANIMATIONS if turning else ()):
             samplers = []
             channels = []
-            for name, pivot in pivots.items():
+            for name, node in turning.items():
                 seconds, rotations = sample(self.turntable["pivots"][name], turn)
                 times = self.append_floats(seconds[:, None])
                 self.doc["accessors"][times].update(min=[float(seconds[0])], max=[float(seconds[-1])])
-                channels.append({"sampler": len(samplers), "target": {"node": pivot, "path": "rotation"}})
+                channels.append({"sampler": len(samplers), "target": {"node": node, "path": "rotation"}})
                 samplers.append({"input": times, "output": self.append_floats(rotations), "interpolation": "LINEAR"})
             self.doc["animations"].append({"name": animation, "samplers": samplers, "channels": channels})
-        if not pivots:
+        if not turning:
             del self.doc["animations"]
         return roots
 
@@ -443,6 +642,9 @@ class PackBuilder:
             pivot = self.ancestor_in(index, self.turntable.get("pivots", {}))
             if pivot is not None:
                 members.setdefault(pivot, []).append(len(nodes))
+            hand = self.clock_hands.get(index)
+            if hand:
+                members.setdefault(hand["node"], []).append(len(nodes))
             nodes.append({"mesh": len(meshes), "matrix": self.world_matrix(index).T.flatten().tolist()})
             meshes.append(mesh)
         self.doc["nodes"] = nodes
@@ -464,7 +666,15 @@ class PackBuilder:
                 extras["params"].update({k: colors[k] for k in WATER_COLORS if k in colors})
                 extras["transforms"] = {k: transforms[k] for k in RIPPLE_SLOTS if k in transforms}
                 continue
+            if extras.get("shader") in PLANET_SHADERS:
+                extras["params"] = {**floats, **colors}
+                extras["transforms"] = transforms
+                continue
+            if "layers" in extras:
+                extras["transforms"] = {k: v for k, v in transforms.items() if k.startswith("_Splat")}
             extras["params"] = {k: floats.get(k, default) for k, default in SCENE_FLOATS.items()}
+            if "layers" in extras and "_Color" in colors:
+                extras["params"]["_Color"] = colors["_Color"]
             extras["params"].update({k: colors[k] for k in SCENE_COLORS if k in colors})
         print(f"{len(nodes)} object(s) packed, {unsupported} with unsupported effects skipped", file=sys.stderr)
         return len(sets)
@@ -515,14 +725,20 @@ class PackBuilder:
             allowed = {*WATER_FLOATS, *WATER_COLORS}
         states = {k: v for k, v in extras.get("stateValues", {}).items() if k in allowed}
         scroll = {}
+        placed = {}
         if is_effect:
             for entry in extras.get("scripts", {}).get("XUvController", {}).get("Scrollers", []):
                 scroll[entry["TextureName"]] = [entry["Speed"]["x"], entry["Speed"]["y"]]
-        key = (source, lightmap, json.dumps([states, scroll], sort_keys=True))
+                if entry.get("UseCustomScaleOffset"):
+                    placed[entry["TextureName"]] = [entry["CustomScaleOffset"][axis] for axis in "xyzw"]
+        key = (source, lightmap, json.dumps([states, scroll, placed], sort_keys=True))
         if key not in materials:
             materials[key] = self.variant_material(source, lightmap, states, len(materials))
             if scroll:
                 self.doc["materials"][materials[key]]["extras"]["scroll"] = scroll
+            if placed:
+                copied = self.doc["materials"][materials[key]]["extras"]
+                copied["transforms"] = {**copied.get("transforms", {}), **placed}
         return materials[key]
 
     def bake_emitter(self, index, extras, materials, meshes):
@@ -618,7 +834,7 @@ class PackBuilder:
             extras["secondLightmapTransform"] = list(relative)
             if textures[0] is not None:
                 material["occlusionTexture"] = {"index": textures[0], "texCoord": 1}
-            coat = {"clearcoatFactor": 1, "clearcoatRoughnessFactor": 1}
+            coat = material.get("extensions", {}).get("KHR_materials_clearcoat", {"clearcoatFactor": 1, "clearcoatRoughnessFactor": 1})
             if len(textures) > 1 and textures[1] is not None:
                 coat["clearcoatTexture"] = {"index": textures[1], "texCoord": 1}
             mask = self.shadowmask_texture(masks)
@@ -703,6 +919,7 @@ class PackBuilder:
                 (material, "emissiveTexture"),
                 (material.get("extensions", {}).get("KHR_materials_clearcoat", {}), "clearcoatTexture"),
                 (material.get("extensions", {}).get("KHR_materials_clearcoat", {}), "clearcoatRoughnessTexture"),
+                (material.get("extensions", {}).get("KHR_materials_sheen", {}), "sheenColorTexture"),
             ):
                 if key in owner:
                     yield owner[key]
@@ -736,6 +953,8 @@ class PackBuilder:
         flags = [*GLTFPACK_FLAGS, *geometry_flags]
         if self.compress_textures:
             flags += ["-tc", *texture_flags]
+            if self.texture_size:
+                flags += ["-tl", str(self.texture_size)]
         with tempfile.TemporaryDirectory(dir=self.export_dir) as temp:
             work = pathlib.Path(temp)
             for item in [*self.doc.get("images", []), *self.doc["buffers"]]:
@@ -876,6 +1095,7 @@ def scene_metadata(tables, scene_id):
         "description": row.get("WorldDescription", ""),
         "states": states,
         "clock": row["Type"] == CLOCK_SCENE,
+        "battery": row["Type"] == BATTERY_SCENE,
         "tags": [t for t in (row.get("Tag[0]"), row.get("Tag[1]")) if t],
     }
 
@@ -928,19 +1148,23 @@ def build_scene(args):
     meta = scene_metadata(args.tables, args.scene_id)
     with tempfile.TemporaryDirectory() as temp:
         staging = pathlib.Path(temp)
-        builder = PackBuilder(args.export, staging, gltfpack_command(args.gltfpack), args.compress_textures)
+        builder = PackBuilder(args.export, staging, gltfpack_command(args.gltfpack), args.compress_textures, args.texture_size)
         builder.assign_material_textures()
         turntable = TURNTABLES.get(str(args.scene_id), {})
         builder.turntable = turntable
+        if str(args.scene_id) in CLOCKS:
+            builder.assign_clock(CLOCKS[str(args.scene_id)])
         builder.assign_snow(builder.doc["scenes"][0].get("extras", {}).get("states", []))
+        builder.mark_rims()
         builder.separate_color_and_data()
         scene = builder.doc["scenes"][0].get("extras", {})
         settings = scene.get("states", [])[:MAX_STATES]
-        post = scene.get("postProcess")
+        post = {**DEFAULT_POST_PROCESS, **(scene.get("postProcess") or {}), "bloomThreshold": DEFAULT_POST_PROCESS["bloomThreshold"]}
         camera = camera_settings(builder, args.camera)
         dome = builder.assign_sky(settings)
         builder.bake_water(camera)
         set_count = builder.flatten_scene()
+        reflections = builder.collect_reflections()
         model = builder.pack_model(SCENE_GEOMETRY_FLAGS, ["-tu", "normal,attrib"])
         thumb = builder.thumbnail(args.thumb)
         names = meta["states"] or turntable.get("names") or [meta["name"]]
@@ -961,6 +1185,8 @@ def build_scene(args):
         switch = state_switch(args.tables, args.scene_id) if len(states) > 1 else None
         if len(states) > 1 and meta["clock"]:
             switch = clock_switch(args.tables)
+        if len(states) > 1 and meta["battery"]:
+            switch = {"battery": {"low": LOW_BATTERY}, **STATE_TRANSITION}
         if switch and "blendSeconds" in turntable:
             switch["blendSeconds"] = turntable["blendSeconds"]
         if post and post.get("lut"):
@@ -980,6 +1206,8 @@ def build_scene(args):
             "lightmaps": {**RGBM, "count": set_count},
             "skyFromWorld": dome,
             "postProcess": post,
+            "clockHands": list(builder.clock_hands.values()),
+            "reflections": reflections,
             "music": music,
         }
         if builder.emitters:
@@ -1092,6 +1320,7 @@ def character_placements(tables, character_id, model):
     return placements
 
 
+COATING_CONDITIONS = {"13119", "13120"}
 TRIGGERS = {
     "1": "idle",
     "2": "affection",
@@ -1114,7 +1343,7 @@ def reaction_trigger(row):
 def hidden_nodes(tables, model, animations):
     table = tables_root(tables) / "client/ui/uimodelboneactive.csv"
     if not table.exists():
-        return set()
+        return set(), {}
     hidden = {
         row["ActionId"]: {value for key, value in row.items() if key.startswith("HideNodes") and value}
         for row in read_rows(table)
@@ -1122,12 +1351,21 @@ def hidden_nodes(tables, model, animations):
     }
     always = set.intersection(*hidden.values()) if hidden else set()
     changing = set().union(*hidden.values()) - always
-    if changing:
-        print(f"Shown in some animations and hidden in others: {', '.join(sorted(changing))}", file=sys.stderr)
-    return always
+    shown = {name: [a for a in animations if name not in hidden.get(a, set())] for name in sorted(changing)}
+    return always, shown
 
 
-def character_metadata(tables, character_id, lang):
+def unlocks(tables, condition_id, fashion_id):
+    if condition_id in ("", "0"):
+        return True, None
+    rows = read_rows(tables / "share/condition/condition.csv")
+    condition = next((r for r in rows if r["Id"] == condition_id), {})
+    if condition.get("Type") not in COATING_CONDITIONS or condition.get("Params[0]") != str(fashion_id):
+        return False, None
+    return True, condition.get("Params[1]") or None
+
+
+def character_metadata(tables, character_id, lang, fashion_id=None):
     tables = tables_root(tables)
     characters = {r["Id"]: r for r in read_rows(tables / "share/character/character.csv")}
     character = characters.get(str(character_id))
@@ -1139,7 +1377,10 @@ def character_metadata(tables, character_id, lang):
     reactions = []
     seen = {}
     for row in read_rows(tables / "client/signboard/signboardfeedback.csv"):
-        if row["RoleId"] != str(character_id) or (row.get("UnlockCondition[0]") or "0") != "0":
+        if row["RoleId"] != str(character_id):
+            continue
+        unlocked, scene = unlocks(tables, row.get("UnlockCondition[0]") or "0", fashion_id)
+        if not unlocked:
             continue
         key = (row["ActionId"], row["CvId"])
         trigger = reaction_trigger(row)
@@ -1158,9 +1399,16 @@ def character_metadata(tables, character_id, lang):
             "text": voice.get(f"CvContent[{column}]") or voice.get("CvContent[0]") or row.get("Content") or "",
             "triggers": [trigger] if trigger else [],
             "source": {"sheet": sheet, "cue": cue_name} if cue_name else None,
+            **({"scene": scene} if scene else {}),
         }
         reactions.append(seen[key])
-    return {"name": character["LogName"] or character["Name"], "reactions": reactions}
+    name = character["LogName"] or character["Name"]
+    fashions = {r["Id"]: r for r in read_rows(tables / "share/fashion/fashion.csv") if r["CharacterId"] == str(character_id)}
+    coating = fashions.get(str(fashion_id))
+    if fashion_id and coating is None:
+        raise SystemExit(f"Coating {fashion_id} does not belong to character {character_id}")
+    order = list(fashions).index(str(fashion_id)) if coating else 0
+    return {"name": name, "coating": {"group": str(character_id), "name": coating["Name"], "order": order} if coating else None, "reactions": reactions}
 
 
 def find_audio(audio_dir, source):
@@ -1187,21 +1435,25 @@ def encode_audio(source, target, bitrate):
 
 
 def build_character(args):
-    meta = character_metadata(args.tables, args.character_id, args.lang)
+    meta = character_metadata(args.tables, args.character_id, args.lang, args.fashion_id)
+    pack_id = f"{args.character_id}-{args.fashion_id}" if args.fashion_id else str(args.character_id)
     with tempfile.TemporaryDirectory() as temp:
         staging = pathlib.Path(temp)
-        builder = PackBuilder(args.export, staging, gltfpack_command(args.gltfpack), args.compress_textures)
+        builder = PackBuilder(args.export, staging, gltfpack_command(args.gltfpack), args.compress_textures, args.texture_size)
         exported = builder.doc["scenes"][0].get("extras", {})
         prefab = exported.get("source", "")
         placements = character_placements(args.tables, args.character_id, pathlib.PurePosixPath(prefab).stem)
         builder.assign_material_textures()
+        builder.mark_rims()
         builder.separate_color_and_data()
         animations = [a["name"] for a in builder.doc.get("animations", [])]
-        builder.hide_nodes(hidden_nodes(args.tables, pathlib.PurePosixPath(prefab).stem, animations))
+        always, shown = hidden_nodes(args.tables, pathlib.PurePosixPath(prefab).stem, animations)
+        builder.hide_nodes(always | builder.silhouettes())
+        parts = builder.separate_parts(shown)
         builder.assign_channels()
         layers = builder.add_layers()
         builder.drop_unused()
-        model = builder.pack_model(CHARACTER_GEOMETRY_FLAGS, ["-tu"])
+        model = builder.pack_model(CHARACTER_GEOMETRY_FLAGS, ["-tu", *CHARACTER_TEXTURE_LIMITS])
         thumb = builder.thumbnail(args.thumb)
 
         reactions = []
@@ -1223,8 +1475,9 @@ def build_character(args):
         manifest = {
             "format": FORMAT_VERSION,
             "type": "character",
-            "id": str(args.character_id),
+            "id": pack_id,
             "name": meta["name"],
+            "coating": meta["coating"],
             "model": model,
             "thumb": thumb,
             "voiceLanguage": args.lang,
@@ -1232,9 +1485,9 @@ def build_character(args):
             "placements": placements,
             "reactions": reactions,
             "springs": exported.get("springs"),
-            "props": exported.get("props") or [],
+            "props": [*(exported.get("props") or []), *parts],
         }
-        output = write_pack(staging, manifest, pathlib.Path(args.output) / f"character-{args.character_id}.grpack")
+        output = write_pack(staging, manifest, pathlib.Path(args.output) / f"character-{pack_id}.grpack")
     print(f"{layers} outline and sparkle primitive(s) added", file=sys.stderr)
     if missing_voices:
         print(f"{missing_voices} reaction(s) have no voice file", file=sys.stderr)
@@ -1251,6 +1504,7 @@ def main():
         command.add_argument("--output", required=True)
         command.add_argument("--thumb", help="Image to use as the pack thumbnail")
         command.add_argument("--gltfpack", help="Path to a gltfpack executable")
+        command.add_argument("--texture-size", type=int, help="Largest texture edge in pixels, for devices short on memory")
         command.add_argument("--compress-textures", action="store_true", help="Encode textures as KTX2 (needs a native gltfpack)")
         if kind == "scene":
             command.add_argument("--scene-id", required=True)
@@ -1259,6 +1513,7 @@ def main():
             command.add_argument("--stage", required=True, help="Stage file written by export_stage.py")
         else:
             command.add_argument("--character-id", required=True)
+            command.add_argument("--fashion-id", help="Coating id from fashion.csv")
             command.add_argument("--voices", help="Audio output directory of pgrasset extract (holds <lang>/<sheet>/<cue>.wav)")
             command.add_argument("--lang", default="ja", choices=sorted(LANGUAGE_COLUMNS))
             command.add_argument("--idle", default="StandAct0101")

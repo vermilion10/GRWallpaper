@@ -26,6 +26,18 @@ class StateBlendTest {
     }
 
     @Test
+    fun `a scene with one state ignores the second and later scenes still get it`() {
+        val blend = blend(turns = false)
+        blend.switchTo(1, immediately = true)
+        blend.configure(timing, states = 1)
+        assertEquals(0f, blend.value)
+        blend.switchTo(1, immediately = false)
+        assertFalse(blend.isMoving)
+        blend.configure(timing, states = 2)
+        assertEquals(1f, blend.value)
+    }
+
+    @Test
     fun `a request during a turn starts after it`() {
         val blend = blend(turns = true)
         blend.switchTo(1, immediately = false)

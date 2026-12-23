@@ -103,6 +103,12 @@ def lighting(info, azimuth_reference):
     }
 
 
+def night_sky(params):
+    color = rgba(params["NightSkyColor"])
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in color[:3]]
+    return {"color": [*linear, color[3]], "fogIntensity": 0.0, "gradientBlend": 0.0}
+
+
 def sky(params):
     return {
         "color": rgba(params["CubemapColor"]),

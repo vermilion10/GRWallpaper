@@ -22,6 +22,7 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
     private val spare = ArrayList<Particle>()
     private val corners = source.mesh?.positions?.toFloatArray() ?: QUAD
     private val cornerUv = source.mesh?.uv?.toFloatArray() ?: QUAD_UV
+    private val cornerColors = source.mesh?.colors?.takeIf { it.size == corners.size / 3 * 4 }?.toFloatArray()
     private val gravityLocal = FloatArray(3)
     private val life = Curve(source.life)
     private val startSpeed = Curve(source.startSpeed)
@@ -282,6 +283,9 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
             target[cursor + 6] = green
             target[cursor + 7] = blue
             target[cursor + 8] = alpha
+            cornerColors?.let { shades ->
+                repeat(4) { target[cursor + 5 + it] *= shades[vertex * 2 + it] }
+            }
             cursor += FLOATS_PER_VERTEX
             corner += 3
             vertex += 2

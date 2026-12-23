@@ -23,6 +23,10 @@ material {
     { type : float, name : aoStrength },
     { type : float, name : clearCoatFactor },
     { type : float, name : clearCoatRoughnessFactor },
+    { type : float3, name : sheenColorFactor },
+    { type : float, name : sheenRoughnessFactor },
+    { type : mat3, name : sheenColorUvMatrix },
+    { type : mat3, name : sheenRoughnessUvMatrix },
     { type : mat4, name : clipFromStage, precision : high },
     { type : float4, name : stageEye, precision : high },
     { type : float3, name : litColor },
@@ -57,7 +61,14 @@ material {
     { type : sampler2d, name : metallicRoughnessMap },
     { type : sampler2d, name : emissiveMap },
     { type : sampler2d, name : occlusionMap },
-    { type : sampler2d, name : clearCoatMap }
+    { type : sampler2d, name : clearCoatMap },
+    { type : sampler2d, name : clearCoatRoughnessMap },
+    { type : sampler2d, name : sheenColorMap },
+    { type : float4, name : fadeWeights },
+    { type : float4, name : fadeShape },
+    { type : float4, name : fadeUse },
+    { type : float3, name : matcapBlend },
+    { type : float4, name : glowFlow, precision : high }
     ]
 }
 
@@ -85,6 +96,13 @@ fragment {
     float softStep(float edge, float value, float softness) {
         float width = max(max(fwidth(value) * 0.7, softness), 0.0005);
         return saturate((value - edge) / (2.0 * width) + 0.5);
+    }
+
+    float edgeFade(highp vec2 at) {
+        vec4 distances = vec4(at, 1.0 - at);
+        vec4 stepped = smoothstep(vec4(materialParams.fadeShape.x - materialParams.fadeShape.y), vec4(materialParams.fadeShape.x + materialParams.fadeShape.y), distances);
+        float amount = saturate(dot(materialParams.fadeWeights, mix(stepped, distances, materialParams.fadeShape.z)));
+        return mix(amount, 1.0 - amount, materialParams.fadeShape.w);
     }
 
     int channelOf(float value) {
@@ -137,6 +155,8 @@ fragment {
         vec4 base = texture(materialParams_baseColorMap, uv);
         vec4 mask = texture(materialParams_metallicRoughnessMap, maskUv);
         vec4 vertexColor = getColor();
+        highp vec2 flowing = vec2(uv.x, 1.0 - uv.y) * materialParams.glowFlow.xy + materialParams.glowFlow.zw;
+        float glow = mask.a * texture(materialParams_clearCoatRoughnessMap, vec2(flowing.x, 1.0 - flowing.y)).r;
         vec3 n = getWorldNormalVector();
         highp vec3 toCamera = materialParams.stageEye.xyz - variable_stagePosition.xyz;
         vec3 v = normalize(toCamera);
@@ -146,8 +166,10 @@ fragment {
 
         vec3 plain = base.rgb;
         if (materialParams.channelUse.y > 0.5) {
-            vec4 overlay = texture(materialParams_occlusionMap, second);
-            plain = mix(plain, pow(overlay.rgb, vec3(2.2)), overlay.a);
+            vec4 overlay = materialParams.channelUse.y > 1.5
+                ? texture(materialParams_sheenColorMap, second)
+                : vec4(pow(texture(materialParams_occlusionMap, second).rgb, vec3(2.2)), texture(materialParams_occlusionMap, second).a);
+            plain = mix(plain, overlay.rgb, overlay.a);
         }
         vec3 albedo = plain;
         if (materialParams.metal.w > 0.0) {
@@ -165,6 +187,7 @@ fragment {
             vec3 direction = normalize(materialParams.faceAhead * facing.y + materialParams.faceSide * facing.x);
             halfLambert = dot(direction.xz, normalize(l.xz)) * 0.5 + 0.5;
             mask.ba = vec2(0.0);
+            glow = 0.0;
         }
 
         int skinChannel = channelOf(second.x * materialParams.channelUse.z);
@@ -200,16 +223,25 @@ fragment {
         if (materialParams.matcapShape.x > 0.5) {
             vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), v));
             vec2 viewNormal = vec2(dot(n, side), mix(dot(n, cross(v, side)), n.y, materialParams.matcapShape.y));
-            vec3 sheen = texture(materialParams_clearCoatMap, normalize(viewNormal) * vec2(0.5, -0.5) + 0.5).rgb;
-            sheen = pow(sheen, vec3(2.2)) * mix(1.0, mask.r, materialParams.matcapShape.z);
+            vec2 at = normalize(viewNormal) * vec2(0.5, -0.5) + 0.5;
+            vec4 shine = materialParams.matcapShape.x > 1.5
+                ? texture(materialParams_sheenColorMap, at)
+                : vec4(pow(texture(materialParams_clearCoatMap, at).rgb, vec3(2.2)), 1.0);
+            base.a = mix(base.a, shine.a, materialParams.matcapBlend.x * mix(1.0, mask.r, materialParams.matcapBlend.z));
+            vec3 sheen = shine.rgb * materialParams.matcapBlend.y * mix(1.0, mask.r, materialParams.matcapShape.z);
             color += sheen * (1.0 - materialParams.matcapShape.w * (1.0 - lit));
         }
 
+        if (materialParams.fadeUse.y > 0.0) {
+            float fade = mix(materialParams.fadeUse.w, edgeFade(vec2(second.x, 1.0 - second.y)), materialParams.fadeUse.z);
+            base.a *= 1.0 - smoothstep(materialParams.fadeUse.x, materialParams.fadeUse.y, fade);
+        }
+
         color *= materialParams.characterLight;
-        color += plain * materialParams.emission.rgb * mask.a;
+        color += plain * materialParams.emission.rgb * glow;
         color *= materialParams.bloomTint;
         float bloom = mix(base.a, 1.0, materialParams.softness.w) * materialParams.bloom;
-        bloom += mix(materialParams.bloom, materialParams.emission.a, mask.a);
+        bloom += mix(materialParams.bloom, materialParams.emission.a, glow);
 #if defined(BLEND_MODE_TRANSPARENT) || defined(BLEND_MODE_CUSTOM)
         material.baseColor = vec4(color * base.a, base.a);
 #else

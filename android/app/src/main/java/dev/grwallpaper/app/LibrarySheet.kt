@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -26,6 +28,7 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -90,6 +93,7 @@ fun LibrarySheet(
     val characters = items.filter { it.manifest.type == PackType.CHARACTER }
     val scene = scenes.chosen(settings.packs.sceneId)
     val character = characters.chosen(settings.packs.characterId)
+    val coatings = characters.filter { it.manifest.group == character?.manifest?.group }.sortedBy { it.manifest.coating?.order }
     var removing by remember { mutableStateOf<LibraryItem?>(null) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, scrimColor = Color.Transparent) {
@@ -119,14 +123,20 @@ fun LibrarySheet(
             PackShelf("Scenes", "No scenes yet. Import a scene pack.", scenes, scene, 224.dp, 140.dp, actions) { removing = it }
             PackShelf(
                 "Assistants", "No assistants yet. Import a character pack.",
-                characters, character, 128.dp, 200.dp, actions,
+                characters.assistants(character), character, 128.dp, 200.dp, actions,
             ) { removing = it }
+            if (character != null && coatings.size > 1) CoatingChips(coatings, character, actions.select)
 
             val states = scene?.manifest?.states.orEmpty().map { it.name }
             if (states.size > 1) {
-                val byClock = scene?.manifest?.stateSwitch?.clock != null
-                val automatic = if (byClock) "By time of day" else "Tilt to switch"
-                val offered = if (byClock || settings.motion) listOf(SceneMode.AUTO to automatic) else emptyList()
+                val rules = scene?.manifest?.stateSwitch
+                val automatic = when {
+                    rules?.clock != null -> "By time of day"
+                    rules?.battery != null -> "By battery"
+                    else -> "Tilt to switch"
+                }
+                val sensed = rules?.clock == null && rules?.battery == null
+                val offered = if (!sensed || settings.motion) listOf(SceneMode.AUTO to automatic) else emptyList()
                 SectionTitle("Scene state")
                 Choices(
                     options = offered + states.mapIndexed { index, name -> index to name },
@@ -179,7 +189,7 @@ fun LibrarySheet(
     removing?.let { item ->
         AlertDialog(
             onDismissRequest = { removing = null },
-            title = { Text("Remove ${item.manifest.name}?") },
+            title = { Text("Remove ${item.fullName}?") },
             text = { Text("This deletes the pack from GRWallpaper. To use it again, import its file.") },
             confirmButton = {
                 TextButton(onClick = {
@@ -192,7 +202,33 @@ fun LibrarySheet(
     }
 }
 
-internal fun List<LibraryItem>.chosen(id: String?) = firstOrNull { it.manifest.id == id } ?: firstOrNull()
+internal fun List<LibraryItem>.chosen(id: String?) =
+    firstOrNull { it.manifest.id == id } ?: firstOrNull { it.manifest.group == id } ?: firstOrNull()
+
+private fun List<LibraryItem>.assistants(chosen: LibraryItem?) = groupBy { it.manifest.group }.values.map { coatings ->
+    coatings.firstOrNull { it === chosen } ?: coatings.minBy { it.manifest.coating?.order ?: 0 }
+}
+
+private val LibraryItem.fullName: String
+    get() = listOfNotNull(manifest.name, manifest.coating?.name).joinToString(" · ")
+
+@Composable
+private fun CoatingChips(coatings: List<LibraryItem>, selected: LibraryItem, onSelect: (LibraryItem) -> Unit) {
+    SectionTitle("Coating")
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        coatings.forEach { item ->
+            FilterChip(
+                selected = item === selected,
+                onClick = { onSelect(item) },
+                label = { Text(item.manifest.coating?.name ?: item.manifest.name) },
+                modifier = Modifier.semantics { role = Role.RadioButton },
+            )
+        }
+    }
+}
 
 @Composable
 private fun Hint(text: String) = Text(
@@ -268,7 +304,7 @@ private fun PackShelf(
         modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(selected.manifest.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(selected.fullName, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onClick = { onRemove(selected) }) { Text("Remove") }
     }
 }

@@ -1,0 +1,58 @@
+material {
+    name : grplanet,
+    shadingModel : unlit,
+    blending : opaque,
+    culling : back,
+    flipUV : false,
+    requires : [ uv0, tangents ],
+    variantFilter : [ fog, vsm, ssr, stereo, skinning ],
+    parameters : [
+    { type : mat3, name : baseColorUvMatrix },
+    { type : mat3, name : metallicRoughnessUvMatrix },
+    { type : mat3, name : occlusionUvMatrix },
+    { type : float4, name : baseColorFactor },
+    { type : float3, name : emissiveFactor },
+    { type : float, name : metallicFactor },
+    { type : float, name : roughnessFactor },
+    { type : float, name : normalScale },
+    { type : float, name : aoStrength },
+    { type : float3, name : lightDirection },
+    { type : float3, name : lightColor },
+    { type : float4, name : surfaceColor },
+    { type : float3, name : cloudColor },
+    { type : float4, name : cityColor },
+    { type : float3, name : shadeColor },
+    { type : float4, name : landTransform, precision : high },
+    { type : float4, name : cloudTransform, precision : high },
+    { type : float2, name : drift, precision : high },
+    { type : sampler2d, name : baseColorMap },
+    { type : sampler2d, name : metallicRoughnessMap },
+    { type : sampler2d, name : occlusionMap }
+    ]
+}
+
+fragment {
+    vec3 toLinear(vec3 color) {
+        return pow(color, vec3(2.2));
+    }
+
+    highp vec2 mapped(highp vec2 uv, highp vec4 transform) {
+        highp vec2 at = uv * transform.xy + transform.zw;
+        return vec2(at.x, 1.0 - at.y);
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 uv = vec2(getUV0().x, 1.0 - getUV0().y);
+        highp vec2 land = mapped(uv, materialParams.landTransform) + vec2(materialParams.drift.x, 0.0);
+        highp vec2 sky = mapped(uv + vec2(materialParams.drift.y, 0.0), materialParams.cloudTransform);
+        float nol = dot(getWorldNormalVector(), materialParams.lightDirection);
+        vec3 ramp = toLinear(texture(materialParams_occlusionMap, vec2(clamp(nol * 0.5 + 0.5, 0.002, 0.998), 0.5)).rgb);
+        vec3 light = ramp * materialParams.lightColor * saturate(nol) + materialParams.shadeColor;
+        float cloud = pow(texture(materialParams_metallicRoughnessMap, sky).r, 2.2);
+        float city = texture(materialParams_metallicRoughnessMap, land).a * (1.0 - cloud);
+        vec3 surface = texture(materialParams_baseColorMap, land).rgb + materialParams.cloudColor * cloud;
+        vec3 color = surface * materialParams.surfaceColor.rgb * light + materialParams.cityColor.rgb * city;
+        material.baseColor = vec4(color, city * materialParams.cityColor.a + materialParams.surfaceColor.a);
+    }
+}

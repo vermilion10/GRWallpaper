@@ -1,0 +1,45 @@
+material {
+    name : grhalo,
+    shadingModel : unlit,
+    blending : custom,
+    blendFunction : { srcRGB : one, srcA : one, dstRGB : one, dstA : one },
+    culling : none,
+    depthWrite : false,
+    flipUV : false,
+    requires : [ tangents ],
+    variantFilter : [ fog, vsm, ssr, stereo, skinning ],
+    parameters : [
+    { type : float4, name : baseColorFactor },
+    { type : float3, name : emissiveFactor },
+    { type : float, name : metallicFactor },
+    { type : float, name : roughnessFactor },
+    { type : float, name : normalScale },
+    { type : float, name : aoStrength },
+    { type : float3, name : lightDirection },
+    { type : float4, name : broadColor },
+    { type : float4, name : broadEdgeColor },
+    { type : float4, name : broadShape },
+    { type : float4, name : narrowColor },
+    { type : float4, name : narrowEdgeColor },
+    { type : float4, name : narrowShape }
+    ]
+}
+
+fragment {
+    vec4 ring(float nol, float nov, vec4 color, vec4 edgeColor, vec4 shape) {
+        float lit = smoothstep(shape.z - shape.w, shape.z + shape.w, nol);
+        float reach = smoothstep(0.0, 1.0, saturate((abs(shape.x - abs(nov)) + shape.y) / (2.0 * shape.y)));
+        float strength = 1.0 - reach;
+        return mix(color, edgeColor, strength) * lit * strength;
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec3 n = getWorldNormalVector();
+        float nol = dot(n, materialParams.lightDirection);
+        float nov = dot(n, getWorldViewVector());
+        material.baseColor = gl_FrontFacing
+            ? ring(nol, nov, materialParams.broadColor, materialParams.broadEdgeColor, materialParams.broadShape)
+            : ring(nol, nov, materialParams.narrowColor, materialParams.narrowEdgeColor, materialParams.narrowShape);
+    }
+}

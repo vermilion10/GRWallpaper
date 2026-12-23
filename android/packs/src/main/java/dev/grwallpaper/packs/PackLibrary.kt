@@ -80,5 +80,7 @@ class PackLibrary(val directory: File) {
 
 fun List<PackEntry>.choose(type: PackType, id: String?): PackEntry? {
     val candidates = filter { it.manifest.type == type }
-    return candidates.firstOrNull { it.manifest.id == id } ?: candidates.firstOrNull()
+    return candidates.firstOrNull { it.manifest.id == id }
+        ?: candidates.firstOrNull { it.manifest.group == id }
+        ?: candidates.firstOrNull()
 }

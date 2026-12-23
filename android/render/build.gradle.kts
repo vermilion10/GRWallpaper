@@ -71,6 +71,7 @@ abstract class CompileMaterials @Inject constructor(private val exec: ExecOperat
 val opaque = "blending : opaque,"
 val layered = "blending : custom, blendFunction : { srcRGB : one, srcA : srcAlpha, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },"
 
+val layeredMatte = "blending : custom, blendFunction : { srcRGB : one, srcA : zero, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },"
 val layeredQuiet = "blending : custom, blendFunction : { srcRGB : one, srcA : zero, dstRGB : oneMinusSrcAlpha, dstA : one },"
 val alphaBlend = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : srcAlpha, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },"
 val additive = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : srcAlpha, dstRGB : one, dstA : one },"
@@ -83,21 +84,29 @@ val compileMaterials = tasks.register<CompileMaterials>("compileMaterials") {
     sources.set(layout.projectDirectory.dir("src/main/materials"))
     variants.set(
         mapOf(
-            "scene_opaque" to "scene.mat|BLENDING=$opaque|CUTOUT=;",
-            "scene_masked" to "scene.mat|BLENDING=$opaque|CUTOUT=if (base.a < materialParams.cutoff) discard;",
-            "scene_blend" to "scene.mat|BLENDING=$layered|CUTOUT=;",
-            "scene_blend_quiet" to "scene.mat|BLENDING=$layeredQuiet|CUTOUT=;",
+            "scene_opaque" to "scene.mat|BLENDING=$opaque|LAYERS=0|CUTOUT=;",
+            "scene_masked" to "scene.mat|BLENDING=$opaque|LAYERS=0|CUTOUT=if (base.a < materialParams.cutoff) discard;",
+            "scene_blend" to "scene.mat|BLENDING=$layered|LAYERS=0|CUTOUT=;",
+            "scene_blend_quiet" to "scene.mat|BLENDING=$layeredQuiet|LAYERS=0|CUTOUT=;",
+            "scene_two_layers" to "scene.mat|BLENDING=$opaque|LAYERS=2|CUTOUT=;",
+            "scene_four_layers" to "scene.mat|BLENDING=$opaque|LAYERS=4|CUTOUT=;",
+            "planet" to "planet.mat",
+            "halo" to "halo.mat",
             "toon_opaque" to "toon.mat|BLENDING=$opaque|DETAILED=0|ATTRIBUTES=uv0, tangents",
-            "toon_blend" to "toon.mat|BLENDING=$layered|DETAILED=0|ATTRIBUTES=uv0, tangents",
+            "toon_blend" to "toon.mat|BLENDING=$layeredMatte|DETAILED=0|ATTRIBUTES=uv0, tangents",
             "toon_blend_quiet" to "toon.mat|BLENDING=$layeredQuiet|DETAILED=0|ATTRIBUTES=uv0, tangents",
             "toon_detailed_opaque" to "toon.mat|BLENDING=$opaque|DETAILED=1|ATTRIBUTES=uv0, uv1, tangents, color",
-            "toon_detailed_blend" to "toon.mat|BLENDING=$layered|DETAILED=1|ATTRIBUTES=uv0, uv1, tangents, color",
+            "toon_detailed_blend" to "toon.mat|BLENDING=$layeredMatte|DETAILED=1|ATTRIBUTES=uv0, uv1, tangents, color",
             "toon_detailed_blend_quiet" to "toon.mat|BLENDING=$layeredQuiet|DETAILED=1|ATTRIBUTES=uv0, uv1, tangents, color",
             "sparkle" to "sparkle.mat|BLENDING=$alphaBlend",
-            "effect_blend" to "effect.mat|BLENDING=$alphaBlend",
-            "effect_blend_quiet" to "effect.mat|BLENDING=$alphaBlendQuiet",
-            "effect_add" to "effect.mat|BLENDING=$additive",
-            "effect_add_quiet" to "effect.mat|BLENDING=$additiveQuiet",
+            "effect_blend" to "effect.mat|BLENDING=$alphaBlend|RIM=0|ATTRIBUTES=uv0, color",
+            "effect_rim_blend" to "effect.mat|BLENDING=$alphaBlend|RIM=1|ATTRIBUTES=uv0, color, tangents",
+            "effect_blend_quiet" to "effect.mat|BLENDING=$alphaBlendQuiet|RIM=0|ATTRIBUTES=uv0, color",
+            "effect_rim_blend_quiet" to "effect.mat|BLENDING=$alphaBlendQuiet|RIM=1|ATTRIBUTES=uv0, color, tangents",
+            "effect_add" to "effect.mat|BLENDING=$additive|RIM=0|ATTRIBUTES=uv0, color",
+            "effect_rim_add" to "effect.mat|BLENDING=$additive|RIM=1|ATTRIBUTES=uv0, color, tangents",
+            "effect_add_quiet" to "effect.mat|BLENDING=$additiveQuiet|RIM=0|ATTRIBUTES=uv0, color",
+            "effect_rim_add_quiet" to "effect.mat|BLENDING=$additiveQuiet|RIM=1|ATTRIBUTES=uv0, color, tangents",
             "prop" to "prop.mat",
             "spectral" to "spectral.mat|BLENDING=$alphaBlendQuiet",
             "outline" to "outline.mat",

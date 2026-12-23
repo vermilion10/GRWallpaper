@@ -35,6 +35,7 @@ class PackSession(
                 PackType.SCENE -> {
                     states.setRules(pack?.manifest?.stateSwitch)
                     music.setScene(pack)
+                    reactions.setScene(pack?.manifest?.id)
                 }
                 PackType.CHARACTER -> reactions.setCharacter(pack)
             }

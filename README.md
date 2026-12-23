@@ -9,7 +9,8 @@ A 3D live wallpaper for Android that brings the lobby scenes and characters of a
 - Real-time 3D scenes with their baked lighting, rendered natively with [Filament](https://github.com/google/filament)
 - Atmosphere from the original scene data: sky, distance and height fog, reflections, color grading, bloom, drifting mist, light shafts, waterfalls, rippling water with mirrored scenery, snow and moss, scenery that turns between seasons, leaves and birds
 - 3D assistant characters with toon shading, metal and sparkle effects, lip-synced voice lines, touch reactions, greetings when you return, props such as instruments, and hair and clothes that move with them
-- Scene states switched by tilting the phone, day and night versions that follow the clock, and optional scene music
+- Scene states switched by tilting the phone, day and night versions that follow the clock, rooms that dim when the battery runs low, working clock hands, and optional scene music
+- Coatings: switch between the outfits of an assistant, each with its own effects and props
 - Home-screen parallax and gyroscope camera sway
 - Assistant placement: drag to move, pinch to resize, and turn, saved for each assistant in portrait and landscape
 - Material 3 Expressive app for browsing, previewing and customizing scenes and assistants
@@ -86,6 +87,14 @@ uv run pipeline/build_pack.py character --export out/character --tables path/to/
 
 `--compress-textures` encodes textures as KTX2 and needs a native gltfpack build.
 
+Build the coatings of a character in one step. The script finds the bundles, clips and effects of each coating, decrypts them with the asset tool, exports them and writes one pack per coating. The app groups the packs under one assistant:
+
+```bash
+uv run --with numpy --with Pillow --with UnityPy python pipeline/coatings.py --character-id 1021001 --pgrasset path/to/asset-tool --game-dir path/to/game --tables path/to/tables --names path/to/names.txt --asset-index path/to/assets.tsv --voices path/to/voice/wavs --gltfpack path/to/gltfpack --output packs
+```
+
+`--list` shows the coatings without building them, coating ids can be given instead of a character id, and `--texture-size 512` makes smaller packs for devices short on memory.
+
 ## Building the app
 
 Building needs JDK 21 and the Android SDK (platform 37). Shaders are compiled during the build with a `matc` compiler that Gradle downloads.
@@ -113,7 +122,8 @@ Tap **Library** to choose the scene and assistant, remove packs and change setti
 
 | Setting | What it does |
 | --- | --- |
-| Scene state | Keeps one state, or switches by itself. Most scenes switch when you tilt the device sideways and return to the first state after a minute. Scenes with a day and a night version follow the clock: day from 6:00 to 18:00, night otherwise |
+| Coating | Chooses the assistant's outfit. Shown when more than one coating of the assistant is imported |
+| Scene state | Keeps one state, or switches by itself. Most scenes switch when you tilt the device sideways and return to the first state after a minute. Scenes with a day and a night version follow the clock: day from 6:00 to 18:00, night otherwise. Scenes with a low-power version follow the battery: they dim at 20% and light up again while charging |
 | When idle | **Still** holds the picture until something happens and uses the least battery. **Calm** lets the assistant stand and breathe. **Lively** adds a silent random move every 25 to 60 seconds |
 | Touch reactions | Responds when you tap the assistant or shake the device |
 | Greetings | Reacts when you come back after an hour or more, after a longer absence of eight hours, when you have been around for an hour, and when the home screen stays open untouched for two minutes |

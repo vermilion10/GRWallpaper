@@ -33,6 +33,7 @@ SAMPLER_WRAPS += [(s, t) for s in WRAP_MODES.values() for t in WRAP_MODES.values
 SRGB = 1
 BUILTIN_QUAD = 10210
 
+SHADOWS_ONLY = 3
 SCRIPT_EXTRAS = {
     "XUvController",
     "XCameraGyroController",
@@ -82,6 +83,10 @@ def srgb_to_linear(value):
 
 def linear_color(color):
     return [srgb_to_linear(color.r), srgb_to_linear(color.g), srgb_to_linear(color.b), color.a]
+
+
+def is_two_pass_cutout(floats):
+    return float(floats.get("_Mode", 0.0)) == 1.0 and float(floats.get("_ZWrite", 1.0)) == 0.0
 
 
 def normal_image(image):
@@ -147,6 +152,11 @@ class GltfBuilder:
             if not self.doc[key]:
                 del self.doc[key]
         (out_dir / f"{name}.gltf").write_text(json.dumps(self.doc, indent=1), encoding="utf-8")
+
+
+def sunlight(light):
+    color = light.m_Color
+    return {"color": [color.r, color.g, color.b, 1.0], "intensity": light.m_Intensity}
 
 
 class SceneExporter:
@@ -230,6 +240,13 @@ class SceneExporter:
     def export_reflection(self, pointer):
         return None
 
+    def export_own_reflection(self, reader):
+        cubemap = reader.read()
+        image, info = scene_state.environment_atlas(cubemap)
+        name = f"reflection_{cubemap.m_Name}_{reader.path_id & 0xFFFFFFFF}.png"
+        image.save(self.out_dir / name)
+        return {"image": name, **info}
+
     def texture_info(self, envs, name, extra=None, normal=False):
         entry = envs.get(name)
         if entry is None:
@@ -288,7 +305,7 @@ class SceneExporter:
         normal = self.texture_info(envs, "_BumpMap", normal=True)
         if normal:
             gltf_material["normalTexture"] = normal
-        if "_ALPHATEST_ON" in keywords:
+        if "_ALPHATEST_ON" in keywords or ("XScenePBR" in shader and is_two_pass_cutout(floats)):
             gltf_material["alphaMode"] = "MASK"
             gltf_material["alphaCutoff"] = float(floats.get("_Cutoff", 0.5))
         elif "_ALPHABLEND_ON" in keywords:
@@ -299,7 +316,7 @@ class SceneExporter:
         for name, entry in envs.items():
             if name in ("_MainTex", "_BaseMap", "_BumpMap") or not entry.m_Texture:
                 continue
-            exported = self.export_texture(entry.m_Texture) or self.export_reflection(entry.m_Texture)
+            exported = self.export_texture(entry.m_Texture, normal=name.startswith("_BumpSplat")) or self.export_reflection(entry.m_Texture)
             if exported:
                 extra_textures[name] = exported[0]
                 if len(exported) > 3 and exported[3]:
@@ -317,6 +334,9 @@ class SceneExporter:
             "floats": {k: round(float(v), 6) for k, v in floats.items()},
             "colors": {k: [round(c.r, 6), round(c.g, 6), round(c.b, 6), round(c.a, 6)] for k, c in colors.items()},
         }
+        reflection = envs.get("_CubeMap")
+        if "_CUSTOM_CUBETEX" in keywords and reflection is not None and reflection.m_Texture:
+            gltf_material["extras"]["ownReflection"] = self.export_own_reflection(reflection.m_Texture.deref())
         self.gltf.doc["materials"].append(gltf_material)
         index = len(self.gltf.doc["materials"]) - 1
         self.material_cache[key] = index
@@ -371,7 +391,7 @@ class SceneExporter:
             lengths = np.linalg.norm(tangents[:, :3], axis=1, keepdims=True)
             tangents[:, :3] = np.where(lengths > 1e-8, tangents[:, :3] / np.maximum(lengths, 1e-8), [1, 0, 0])
             attributes["TANGENT"] = self.gltf.add_accessor(tangents, "VEC4", ARRAY_BUFFER)
-        for slot, source in ((0, handler.m_UV0), (1, handler.m_UV1)):
+        for slot, source in ((0, handler.m_UV0), (1, handler.m_UV1), (3, handler.m_UV2)):
             if source and len(source) == count:
                 uv = np.asarray(source, dtype=np.float32)[:, :2].copy()
                 uv[:, 1] = 1.0 - uv[:, 1]
@@ -480,6 +500,35 @@ class SceneExporter:
                         "scaleOffset": [so.x, so.y, so.z, 1.0 - so.y - so.w],
                     }
                     self.lightmap_by_renderer.setdefault(renderer_key, []).append(entry)
+
+    def load_prefab_lightmaps(self, root_components):
+        for reader in root_components:
+            if reader.type.name != "MonoBehaviour":
+                continue
+            name, data = self.script_name(reader)
+            if name != "XPrefabLightmapData" or not any(data.LightmapColors):
+                continue
+            colors = [self.export_texture(p) if p else None for p in data.LightmapColors]
+            masks = [self.export_texture(p) if p else None for p in data.LightmapShadowMasks]
+            self.lightmap_sets.append(
+                {
+                    "lightmaps": [c[0] if c else None for c in colors],
+                    "shadowmasks": [m[0] if m else None for m in masks],
+                    "formats": [c[2] if c else None for c in colors],
+                }
+            )
+            for info in data.RendererInfo:
+                index = int(info.lightmapIndex)
+                if not 0 <= index < len(colors) or not colors[index]:
+                    continue
+                try:
+                    renderer_key = key_of(info.renderer.deref())
+                except Exception:
+                    continue
+                so = info.lightmapOffsetScale
+                entry = {"set": 0, "index": index, "scaleOffset": [so.x, so.y, so.z, 1.0 - so.y - so.w]}
+                self.lightmap_by_renderer.setdefault(renderer_key, []).append(entry)
+            return
 
     def scene_settings(self, root_components):
         for reader in root_components:
@@ -613,6 +662,8 @@ class SceneExporter:
 
     def export_state(self, index, raw, data, reference):
         state = scene_state.lighting(raw["Info"], reference)
+        if data.Info.MainLight:
+            state.update(sunlight(data.Info.MainLight.deref().read()))
         state["fog"] = scene_state.fog(raw["Info"])
         state["snow"] = scene_state.snow(raw["Info"])
         if state["snow"]["intensity"] > 0:
@@ -629,6 +680,8 @@ class SceneExporter:
             cubemap = data.SkyParams.Cubemap
             if cubemap:
                 state["sky"]["texture"] = self.add_image(scene_state.sky_panorama(cubemap.deref().read()), f"sky_{index}")
+            else:
+                state["sky"].update(scene_state.night_sky(raw["SkyParams"]))
         return state
 
     def add_image(self, image, name):
@@ -706,9 +759,12 @@ class SceneExporter:
             )
             if renderer.type.name == "SkinnedMeshRenderer":
                 extras["skinned"] = True
+                rigid = self.rigid_bone(data)
+                if rigid:
+                    extras["rigid"] = rigid
             if not data.m_Enabled:
                 extras["rendererEnabled"] = False
-            if mesh_pointer:
+            if mesh_pointer and data.m_CastShadows != SHADOWS_ONLY:
                 materials = [self.export_material(p) for p in data.m_Materials]
                 try:
                     mesh_index = self.export_mesh(mesh_pointer, materials)
@@ -752,11 +808,24 @@ class SceneExporter:
             node["children"] = children
         return index
 
+    def rigid_bone(self, renderer):
+        if len(renderer.m_Bones) != 1 or not renderer.m_Bones[0] or not renderer.m_Mesh:
+            return None
+        bind = renderer.m_Mesh.deref().read().m_BindPose
+        if len(bind) != 1:
+            return None
+        flip = np.diag([-1.0, 1.0, 1.0, 1.0])
+        rows = np.array([[getattr(bind[0], f"e{r}{c}") for c in range(4)] for r in range(4)], dtype=np.float64)
+        bone = renderer.m_Bones[0].deref().read().m_GameObject.deref().read().m_Name
+        return {"bone": bone, "bind": (flip @ rows @ flip).T.flatten().tolist()}
+
     def run(self, needle, name):
         prefab_path, root = self.find_prefab(needle)
         root_object = root.read()
         root_components = self.components(root_object)
         self.load_lightmaps(root_components)
+        if not self.lightmap_sets:
+            self.load_prefab_lightmaps(root_components)
         self.load_material_states(root_components)
         timelines = StateTimelines(root)
         self.state_activity = timelines.activity

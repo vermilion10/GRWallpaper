@@ -2,6 +2,7 @@ package dev.grwallpaper.render
 
 import dev.grwallpaper.packs.PackManifest
 import dev.grwallpaper.packs.PackStateSettings
+import kotlin.math.abs
 
 internal class SceneLook(private val first: PackStateSettings, private val second: PackStateSettings, val blend: Float) {
     val lightDirection = direction { it.direction }
@@ -40,11 +41,8 @@ internal class SceneLook(private val first: PackStateSettings, private val secon
     val snowMask = value { it.snow.maskIntensity }
     val snowSpecular = value { it.snow.specularIntensity }
 
-    val characterDirection = direction { it.character.direction }
-    val characterLight = multiply(
-        linearColor(first.character.intensity, second.character.intensity) { it.character.color },
-        linearColor { it.character.ambientColor },
-    )
+    val characterDirection = direction { it.character.direction }.also { it[2] = abs(it[2]) }
+    val characterLight = linearColor(first.character.intensity, second.character.intensity) { it.character.color }
     val shades = listOf(
         linearColor { it.character.noShadowColor },
         linearColor { it.character.firstShadowColor },
@@ -58,8 +56,10 @@ internal class SceneLook(private val first: PackStateSettings, private val secon
 
     private fun value(select: (PackStateSettings) -> Float) = lerp(select(first), select(second), blend)
 
-    private fun rawColor(select: (PackStateSettings) -> List<Float>): FloatArray =
-        mix(select(first).toFloatArray(), select(second).toFloatArray())
+    private fun rawColor(select: (PackStateSettings) -> List<Float>): FloatArray {
+        val (from, to) = select(first) to select(second)
+        return FloatArray(4) { lerp(from.getOrElse(it) { 1f }, to.getOrElse(it) { 1f }, blend) }
+    }
 
     private fun color(
         firstScale: Float = 1f,

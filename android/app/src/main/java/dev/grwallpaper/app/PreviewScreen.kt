@@ -89,7 +89,7 @@ fun PreviewScreen() {
     var adjusting by remember { mutableStateOf(false) }
     var portrait by remember { mutableStateOf(true) }
     var positions by remember { mutableStateOf<Map<String, CharacterPositions>?>(null) }
-    val reactions = remember { ReactionController(context, renderer) { subtitle = it.text } }
+    val reactions = remember { ReactionController(context, renderer) { subtitle = it.text.replace("\\n", "\n") } }
     val shake = remember { ShakeSensor(context) { reactions.respond(PackTrigger.SHAKE) } }
     val music = remember { SceneMusic(context) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { sources ->

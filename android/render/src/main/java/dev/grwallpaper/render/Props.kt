@@ -20,15 +20,18 @@ internal class Props(source: List<PackProp>, asset: FilamentAsset, surfaces: Lis
 
     val entities: Set<Int> = items.flatMap { it.entities.toList() }.toSet()
 
-    fun show(scene: Scene, animation: String?, seconds: Float) = items.forEach { item ->
-        val visible = item.animation == animation
-        if (visible) {
+    fun show(scene: Scene, animation: String?, seconds: Float) {
+        val (visible, hidden) = items.partition { it.animation == animation }
+        hidden.filter { it.shown }.forEach {
+            it.shown = false
+            scene.removeEntities(it.entities)
+        }
+        visible.forEach { item ->
             val (presence, rim) = item.fade.at(seconds)
             item.surfaces.forEach { it.fade(presence, rim) }
-        }
-        if (visible != item.shown) {
-            item.shown = visible
-            if (visible) scene.addEntities(item.entities) else scene.removeEntities(item.entities)
+            if (item.shown) return@forEach
+            item.shown = true
+            scene.addEntities(item.entities)
         }
     }
 

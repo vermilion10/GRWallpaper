@@ -23,6 +23,7 @@ internal class PackModel(
         private set
     var mouth: Mouth? = null
         private set
+    private var clock: ClockHands? = null
     val water = surfaces.filterIsInstance<WaterSurface>()
 
     private var batches: List<ParticleBatch> = emptyList()
@@ -43,6 +44,7 @@ internal class PackModel(
             props = Props(manifest.props, asset, surfaces, engine)
             mouth = Mouth(asset, renderables)
         }
+        clock = ClockHands(manifest.clockHands, asset, engine.transformManager)
         val waterNames = water.map { it.materialName }.toSet()
         asset.renderableEntities.map(renderables::getInstance).filter { renderable ->
             (0 until renderables.getPrimitiveCount(renderable)).any {
@@ -88,6 +90,7 @@ internal class PackModel(
 
     fun animate(seconds: Float, state: Int, camera: ParticleCamera) {
         surfaces.forEach { it.animate(seconds) }
+        clock?.update()
         batches.forEach { if (effects[it.materialName]?.visible != false) it.update(seconds, state, camera) }
     }
 

@@ -20,11 +20,11 @@ class PackLibraryTest {
 
     private val library by lazy { PackLibrary(folder.root) }
 
-    private fun pack(id: String, name: String = "Test", type: String = "scene", withModel: Boolean = true): ByteArray {
+    private fun pack(id: String, name: String = "Test", type: String = "scene", withModel: Boolean = true, extra: String = ""): ByteArray {
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { zip ->
             zip.putNextEntry(ZipEntry("manifest.json"))
-            zip.write("""{"format":2,"type":"$type","id":"$id","name":"$name","model":"model.glb"}""".toByteArray())
+            zip.write("""{"format":2,"type":"$type","id":"$id","name":"$name","model":"model.glb"$extra}""".toByteArray())
             if (withModel) {
                 zip.putNextEntry(ZipEntry("model.glb"))
                 zip.write(1)
@@ -65,5 +65,14 @@ class PackLibraryTest {
         assertEquals("2", entries.choose(PackType.SCENE, "2")?.manifest?.id)
         assertEquals("1", entries.choose(PackType.SCENE, "gone")?.manifest?.id)
         assertNull(entries.choose(PackType.CHARACTER, "1"))
+    }
+
+    @Test
+    fun fallsBackToACoatingOfTheSameAssistant() {
+        import(pack("0", type = "character"))
+        import(pack("7-1", type = "character", extra = ""","coating":{"group":"7","name":"Generic"}"""))
+        val entries = library.list()
+        assertEquals("7-1", entries.choose(PackType.CHARACTER, "7")?.manifest?.id)
+        assertEquals("0", entries.choose(PackType.CHARACTER, "8")?.manifest?.id)
     }
 }

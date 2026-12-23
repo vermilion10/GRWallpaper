@@ -231,7 +231,7 @@ def emitter(system, render, mesh_pointer):
     if render["m_RenderMode"] == MESH_MODE:
         if not mesh_pointer:
             return None
-        positions, uv, _, triangles = read_mesh(mesh_pointer)
+        positions, uv, colors, triangles = read_mesh(mesh_pointer)
         if len(triangles) > MAX_MESH_TRIANGLES:
             return None
         corners = triangles.reshape(-1)
@@ -239,4 +239,6 @@ def emitter(system, render, mesh_pointer):
             "positions": [round(float(v), 4) for v in positions[corners].reshape(-1)],
             "uv": [round(float(v), 4) for v in uv[corners].reshape(-1)],
         }
+        if (colors < 0.999).any():
+            result["mesh"]["colors"] = [round(float(v), 3) for v in colors[corners].reshape(-1)]
     return result

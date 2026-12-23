@@ -8,6 +8,7 @@ import com.google.android.filament.Texture
 import com.google.android.filament.TextureSampler
 import com.google.android.filament.gltfio.MaterialProvider
 import com.google.android.filament.gltfio.MaterialProvider.MaterialKey
+import dev.grwallpaper.packs.PackEnvironment
 import dev.grwallpaper.packs.PackManifest
 import java.nio.ByteBuffer
 import kotlin.math.abs
@@ -18,7 +19,7 @@ internal class GrMaterialProvider(
     private val assets: AssetManager,
 ) : MaterialProvider {
     var manifest: PackManifest? = null
-    var environments: List<Texture> = emptyList()
+    var environments: List<Pair<PackEnvironment, Texture>> = emptyList()
 
     private val materials = HashMap<String, Material>()
     private val created = ArrayList<SurfaceMaterial>()
@@ -59,6 +60,8 @@ internal class GrMaterialProvider(
         when {
             name == "sky" -> configureSky(instance, key)
             name == "water" -> configureWater(instance, parsed)
+            name == "planet" -> configurePlanet(instance, parsed)
+            name == "halo" -> created += HaloSurface(instance, parsed)
             name == "outline" -> configureOutline(instance, parsed)
             name == "prop" || name == "spectral" -> configureProp(instance, parsed, name == "spectral")
             name.startsWith("effect") -> configureEffect(instance, parsed, key)
@@ -98,20 +101,27 @@ internal class GrMaterialProvider(
     private fun materialName(key: MaterialKey, extras: MaterialExtras): String {
         val name = baseMaterialName(key, extras)
         val keepsGlow = extras.float("_ColorMask", ALL_CHANNELS) != ALL_CHANNELS
-        return if (keepsGlow && (name.endsWith("_blend") || name == "effect_add")) "${name}_quiet" else name
+        return if (keepsGlow && (name.endsWith("_blend") || name.endsWith("_add"))) "${name}_quiet" else name
     }
 
     private fun baseMaterialName(key: MaterialKey, extras: MaterialExtras): String = when {
         extras.isProp -> if (extras.shader == "XEffect/Effect") "spectral" else "prop"
         extras.shader == "XSkybox/XAtmosphere" -> "sky"
         extras.shader.startsWith("XWater/") -> "water"
+        extras.shader == "XPlanet/XPlanet" -> "planet"
+        extras.shader == "XPlanet/XPlanetAtmosphere" -> "halo"
         extras.shader == "XCharacter/Outline" -> "outline"
-        extras.shader == "XEffect/Effect" -> if (extras.float("_DstBlend") == 1f) "effect_add" else "effect_blend"
+        extras.shader == "XEffect/Effect" -> {
+            val family = if (extras.rimmed) "effect_rim" else "effect"
+            if (extras.float("_DstBlend") == 1f) "${family}_add" else "${family}_blend"
+        }
         extras.shader == "XCharacter/CharacterSparkle" -> "sparkle"
         "XCharacter" in extras.shader -> {
             val variant = if (extras.isDetailedCharacter) "toon_detailed" else "toon"
             if (key.alphaMode == ALPHA_BLEND) "${variant}_blend" else "${variant}_opaque"
         }
+        extras.layers == 2 -> "scene_two_layers"
+        extras.layers == 4 -> "scene_four_layers"
         key.alphaMode == ALPHA_BLEND -> "scene_blend"
         key.alphaMode == ALPHA_MASK -> "scene_masked"
         else -> "scene_opaque"
@@ -134,19 +144,30 @@ internal class GrMaterialProvider(
             "emissiveMap",
         )
         val lightmaps = manifest?.lightmaps
-        val environment = manifest?.states?.firstOrNull()?.settings?.environment
-        val first = environments.firstOrNull() ?: noEnvironment
-        val lastLevel = (environment?.levels ?: 1) - 1
+        val ownReflections = manifest?.reflections?.size ?: 0
+        val shared = environments.dropLast(ownReflections)
+        val own = extras.reflection?.let { environments.takeLast(ownReflections)[it] }
+        val first = own ?: shared.firstOrNull()
+        val second = own ?: shared.getOrNull(1) ?: first
+        val lastLevel = (first?.first?.levels ?: 1) - 1
         val (scaleX, scaleY, offsetX, offsetY) = extras.secondLightmapTransform
-        instance.setParameter("environment0", first, environmentSampler)
-        instance.setParameter("environment1", environments.getOrNull(1) ?: first, environmentSampler)
-        instance.setParameter("environmentLod", (environment?.skipped ?: 0).toFloat(), lastLevel.toFloat())
+        instance.setParameter("environment0", first?.second ?: noEnvironment, environmentSampler)
+        instance.setParameter("environment1", second?.second ?: noEnvironment, environmentSampler)
+        instance.setParameter("environmentLod", (first?.first?.skipped ?: 0).toFloat(), lastLevel.toFloat())
         instance.setParameter("lightmapped", if (extras.lightmapped) 1f else 0f)
         instance.setParameter("rgbm", lightmaps?.scale ?: 1f, lightmaps?.exponent ?: 1f)
         instance.setParameter("secondLightmapTransform", scaleX, scaleY, offsetX, offsetY)
         instance.setParameter("occlusionAndBloom", extras.float("_AOScale", 1f), extras.float("_BloomFactor"))
         instance.setParameter("cutoff", extras.float("_Cutoff", 0.5f))
-        instance.setVector("tint", ONE, -1f)
+        if (extras.layers > 0) {
+            instance.setVector("tint", extras.linearColor("_Color", ONE), extras.alpha("_Color", 0f))
+        } else {
+            instance.setVector("tint", ONE, -1f)
+        }
+        val tilings = List(4) { extras.transform("_Splat$it")[0] }
+        instance.setParameter("layerTiling", tilings[0], tilings[1], tilings[2], tilings[3])
+        instance.setVector4("layerMask", extras.layerMask)
+        instance.setParameter("glowWrite", if (extras.float("_ColorMask", ALL_CHANNELS) == ALL_CHANNELS) 1f else 0f)
         instance.setVector("bloomTint", bloomTint(extras))
         instance.setParameter("wind", 0f, 0f, 0f, 0f)
         instance.setParameter("snow", 0f, 0f, 0f, 0f)
@@ -177,6 +198,13 @@ internal class GrMaterialProvider(
         listOf("normalMap", "metallicRoughnessMap").forEach { instance.setParameter(it, flatNormal, sampler) }
         instance.setParameter("occlusionMap", white, sampler)
         created += WaterSurface(instance, extras)
+    }
+
+    private fun configurePlanet(instance: MaterialInstance, extras: MaterialExtras) {
+        listOf("baseColorUvMatrix", "metallicRoughnessUvMatrix", "occlusionUvMatrix")
+            .forEach { instance.setMatrix(it, IDENTITY) }
+        listOf("baseColorMap", "metallicRoughnessMap", "occlusionMap").forEach { instance.setParameter(it, white, sampler) }
+        created += PlanetSurface(instance, extras)
     }
 
     private fun configureEffect(instance: MaterialInstance, extras: MaterialExtras, key: MaterialKey) {
@@ -225,7 +253,7 @@ internal class GrMaterialProvider(
         instance.setParameter(
             "channelUse",
             use("_MASK_UV2"),
-            use("_ALBEDO_DETAIL"),
+            if (extras.overlay == "detail") 2f else use("_ALBEDO_DETAIL"),
             use("_MUTLI_CHANEL_SKIN"),
             use("_MUTLI_CHANEL_SHADOW_COLOR"),
         )
@@ -255,10 +283,31 @@ internal class GrMaterialProvider(
         )
         instance.setParameter(
             "matcapShape",
-            if (key.hasClearCoatTexture) use("_USE_MATCAP") else 0f,
+            when {
+                extras.overlay == "matcap" -> 2f
+                key.hasClearCoatTexture -> use("_USE_MATCAP")
+                else -> 0f
+            },
             extras.float("_MatCapYScale", 1f),
             extras.float("_MatcapMask"),
             extras.float("_MapCapShadowStrength"),
+        )
+        val fades = extras.fadesAtEdges && "_CHARACTER_DISSOLUTION" in extras.keywords
+        val fadeEnd = extras.float("_CharacterDissolutionThreshold", 0.5f) * (1f + extras.float("_CharacterDissolutionSoftness"))
+        instance.setVector4("fadeWeights", extras.fadeWeights)
+        instance.setVector4("fadeShape", extras.fadeShape)
+        instance.setParameter(
+            "fadeUse",
+            fadeEnd - max(extras.float("_CharacterDissolutionSoftness"), 1e-4f),
+            if (fades) fadeEnd else 0f,
+            extras.fadeMix ?: 1f,
+            AVERAGE_NOISE * (1f + extras.vector("_CharacterDissolutionNoiseParam", FloatArray(4))[2]),
+        )
+        instance.setParameter(
+            "matcapBlend",
+            if (extras.overlay == "matcap") flag("IF_USE_MATCAP_ALPHA") else 0f,
+            extras.float("_MatCapIntensity", 1f),
+            if (extras.float("_MapCapAlphaUseMask") > 0.5f) 1f else 0f,
         )
         instance.setVector("faceAhead", floatArrayOf(0f, 1f, 0f))
         instance.setVector("faceSide", floatArrayOf(0f, 0f, 1f))
@@ -272,6 +321,8 @@ internal class GrMaterialProvider(
             "emissiveMap",
             "occlusionMap",
             "clearCoatMap",
+            "clearCoatRoughnessMap",
+            "sheenColorMap",
         )
         if (extras.isDetailedCharacter) configureDetails(instance, extras, key)
         instance.setParameter(
@@ -329,6 +380,7 @@ internal class GrMaterialProvider(
 
     private companion object {
         const val ALPHA_MASK = 1
+        const val AVERAGE_NOISE = 0.5f
         const val ALPHA_BLEND = 2
         const val OUTLINE_WIDTH = 0.0014f
         val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)

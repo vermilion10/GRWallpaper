@@ -4,7 +4,8 @@ import dev.grwallpaper.packs.PackReaction
 import dev.grwallpaper.packs.PackTrigger
 import kotlin.random.Random
 
-class ReactionPicker(reactions: List<PackReaction>, private val random: Random = Random.Default) {
+class ReactionPicker(all: List<PackReaction>, scene: String? = null, private val random: Random = Random.Default) {
+    private val reactions = all.filter { it.scene == null || it.scene == scene }
     private val byTaps = reactions
         .flatMap { reaction -> reaction.triggers.filter { it.type == PackTrigger.TAP }.map { it to reaction } }
         .groupBy({ it.first.value }, { Choice(it.second, it.first.weight) })

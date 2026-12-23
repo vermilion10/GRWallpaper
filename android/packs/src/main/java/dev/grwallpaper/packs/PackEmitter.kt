@@ -78,4 +78,4 @@ data class PackParticleSheet(
 )
 
 @Serializable
-data class PackParticleMesh(val positions: List<Float>, val uv: List<Float>)
+data class PackParticleMesh(val positions: List<Float>, val uv: List<Float>, val colors: List<Float> = emptyList())
