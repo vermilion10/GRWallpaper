@@ -24,7 +24,7 @@ internal class PackModel(
     var mouth: Mouth? = null
         private set
     private var clock: ClockHands? = null
-    val water = surfaces.filterIsInstance<WaterSurface>()
+    val mirroring = surfaces.filterIsInstance<MirroringSurface>()
 
     private var batches: List<ParticleBatch> = emptyList()
 
@@ -51,7 +51,7 @@ internal class PackModel(
             asset.instance.animator.updateBoneMatrices()
         }
         clock = ClockHands(manifest.clockHands, asset, engine.transformManager)
-        val waterNames = water.map { it.materialName }.toSet()
+        val waterNames = surfaces.filterIsInstance<WaterSurface>().map { it.materialName }.toSet()
         asset.renderableEntities.map(renderables::getInstance).filter { renderable ->
             (0 until renderables.getPrimitiveCount(renderable)).any {
                 renderables.getMaterialInstanceAt(renderable, it).name in waterNames

@@ -1,6 +1,8 @@
 package dev.grwallpaper.render
 
 import com.google.android.filament.MaterialInstance
+import com.google.android.filament.Texture
+import com.google.android.filament.TextureSampler
 import kotlin.math.max
 
 internal interface SurfaceMaterial {
@@ -11,10 +13,19 @@ internal interface SurfaceMaterial {
     fun animate(seconds: Float) = Unit
 }
 
+internal interface MirroringSurface : SurfaceMaterial {
+    val mirrorPlane: FloatArray?
+
+    fun showMirror(map: Texture, sampler: TextureSampler, mirrorFromWorld: FloatArray)
+
+    fun hideMirror(placeholder: Texture, sampler: TextureSampler)
+}
+
 internal class SceneSurface(
     private val instance: MaterialInstance,
     private val extras: MaterialExtras,
-) : SurfaceMaterial {
+) : MirroringSurface {
+    override val mirrorPlane = extras.floorPlane
     private val foggy = "XFOG_DISABLED" !in extras.keywords
     private val emissionFlow = extras.transform("_EmissionTex")
     private val emissionSpeed = extras.vector("_EmissionFlowSpeed", FloatArray(2))
@@ -25,6 +36,22 @@ internal class SceneSurface(
 
     init {
         instance.setParameter("plain", if ("_WORK_FLOW_PBR" in extras.keywords) 0f else 1f)
+    }
+
+    override fun showMirror(map: Texture, sampler: TextureSampler, mirrorFromWorld: FloatArray) {
+        instance.setParameter("mirrorMap", map, sampler)
+        instance.setParameter("mirrorFromWorld", MaterialInstance.FloatElement.MAT4, mirrorFromWorld, 0, 1)
+        instance.setParameter(
+            "floorMirror",
+            extras.float("_Mirror_Reflection"),
+            extras.float("_Mirror_Min_Reflection"),
+            if ("_XMIRROR_FRESNEL" in extras.keywords) 1f else 0f,
+        )
+    }
+
+    override fun hideMirror(placeholder: Texture, sampler: TextureSampler) {
+        instance.setParameter("mirrorMap", placeholder, sampler)
+        instance.setParameter("floorMirror", 0f, 0f, 0f)
     }
 
     override fun apply(look: SceneLook) {

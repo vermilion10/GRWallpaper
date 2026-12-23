@@ -60,6 +60,8 @@ material {
     { type : float4, name : film },
     { type : float, name : filmRange },
     { type : float, name : softHighlight },
+    { type : float3, name : floorMirror },
+    { type : mat4, name : mirrorFromWorld, precision : high },
     { type : sampler2d, name : emissiveMap },
     { type : sampler2d, name : baseColorMap },
     { type : sampler2d, name : normalMap },
@@ -68,7 +70,8 @@ material {
     { type : sampler2d, name : clearCoatMap },
     { type : sampler2d, name : clearCoatRoughnessMap },
     { type : samplerCubemap, name : environment0 },
-    { type : samplerCubemap, name : environment1 }
+    { type : samplerCubemap, name : environment1 },
+    { type : sampler2d, name : mirrorMap }
     ]
 }
 
@@ -141,6 +144,12 @@ fragment {
         if (state < 1.0) first = textureLod(materialParams_environment0, lookup, lod);
         if (state > 0.0) second = textureLod(materialParams_environment1, lookup, lod);
         return mix(first.rgb * first.a, second.rgb * second.a, state) * 6.0;
+    }
+
+    vec3 sampleMirror(vec3 n) {
+        highp vec4 clip = materialParams.mirrorFromWorld * vec4(getUserWorldPosition(), 1.0);
+        highp vec2 uv = (clip.xy * 0.5 + n.xz) / max(clip.w, 0.001) + 0.5;
+        return max(textureLod(materialParams_mirrorMap, clamp(uv, 0.002, 0.998), 0.0).rgb, vec3(0.0));
     }
 
     vec4 applyFog(vec4 color) {
@@ -241,6 +250,14 @@ fragment {
         color += reflectance * sampleEnvironment(reflect(-v, n), roughness) * materialParams.reflectionTint * occlusion;
         if (materialParams.plain > 0.5) color = base.rgb * (indirect + materialParams.lightColor * nol);
         if (materialParams.snow.x > 0.0) color = coverWithSnow(color, n, v, 1.0 - saturate(max(roughness, 1.0 - occlusion)));
+        if (materialParams.floorMirror.x > 0.0) {
+            float strength = materialParams.floorMirror.x;
+            if (materialParams.floorMirror.z > 0.0) {
+                float edge = (1.0 - nov) * (1.0 - nov);
+                strength = max(mix(materialParams.floorMirror.y, strength * (1.0 - roughness), edge * edge), 0.0);
+            }
+            color = mix(color, sampleMirror(n), strength);
+        }
         color = mix(color * materialParams.shadowColor.rgb, color, shadow);
         vec3 glowing = base.rgb;
 #if ${LAYERS} == 0

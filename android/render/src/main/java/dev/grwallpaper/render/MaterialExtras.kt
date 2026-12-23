@@ -65,6 +65,7 @@ internal class MaterialExtras private constructor(source: JsonObject) {
     val fadeMix =
         if (float("_UVIntensityMaskApplyDissolveUseLerp") > 0f) float("_UVIntensityMaskApplyDissolveLerpValue", 0.5f) else null
     val waterPlane = water.list("plane").floats().takeIf { it.size == 4 }?.toFloatArray()
+    val floorPlane = source.list("mirrorPlane").floats().takeIf { it.size == 4 }?.toFloatArray()
     val waterDepthView = water.list("depthView").floats().takeIf { it.size == 4 }?.toFloatArray() ?: noDepthView
     val waterMirrors = water.primitive("mirror")?.booleanOrNull ?: false
     val changesWithState = states.isNotEmpty()

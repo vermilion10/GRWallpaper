@@ -288,7 +288,7 @@ internal class StageRenderer(
             sceneModel?.let(::destroyModel)
             sceneModel = model
             model.manifest.camera?.let(sceneLayer::setCamera)
-            waterMirror.setSurfaces(model.water, model.manifest.camera ?: PackCamera())
+            waterMirror.setSurfaces(model.mirroring, model.manifest.camera ?: PackCamera())
             stateBlend.configure(model.manifest.stateSwitch ?: PackStateSwitch(), model.turns, model.manifest.states.size)
             postProcessor.configure(model.manifest.postProcess ?: PackPostProcess(), model.lut)
         } else {

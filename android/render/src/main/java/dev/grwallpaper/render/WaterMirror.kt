@@ -20,7 +20,7 @@ internal class WaterMirror(private val engine: Engine, scene: Scene) {
         TextureSampler.MagFilter.LINEAR,
         TextureSampler.WrapMode.CLAMP_TO_EDGE,
     )
-    private var surfaces: List<WaterSurface> = emptyList()
+    private var surfaces: List<MirroringSurface> = emptyList()
     private var lens = PackCamera()
     private var aspect = 1f
     private var projection: MirrorProjection? = null
@@ -37,10 +37,10 @@ internal class WaterMirror(private val engine: Engine, scene: Scene) {
         view.setVisibleLayers(ALL_LAYERS, SCENERY_LAYER)
     }
 
-    fun setSurfaces(water: List<WaterSurface>, settings: PackCamera) {
-        surfaces = water
+    fun setSurfaces(mirroring: List<MirroringSurface>, settings: PackCamera) {
+        surfaces = mirroring
         lens = settings
-        water.forEach { it.hideMirror(placeholder, sampler) }
+        mirroring.forEach { it.hideMirror(placeholder, sampler) }
         update()
     }
 

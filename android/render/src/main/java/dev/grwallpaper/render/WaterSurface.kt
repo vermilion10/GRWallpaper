@@ -7,7 +7,7 @@ import com.google.android.filament.TextureSampler
 internal class WaterSurface(
     private val instance: MaterialInstance,
     private val extras: MaterialExtras,
-) : SurfaceMaterial {
+) : MirroringSurface {
     val materialName: String get() = instance.name
 
     private val broadSpeed = extras.vector("_BumpSpeed1", NO_SPEED)
@@ -17,7 +17,7 @@ internal class WaterSurface(
 
     private var blend = 0f
 
-    val mirrorPlane: FloatArray? = extras.waterPlane?.takeIf { extras.waterMirrors }
+    override val mirrorPlane: FloatArray? = extras.waterPlane?.takeIf { extras.waterMirrors }
 
     init {
         instance.setVector4("broadTransform", extras.transform("_BumpMap1"))
@@ -28,7 +28,7 @@ internal class WaterSurface(
         animate(0f)
     }
 
-    fun showMirror(map: Texture, sampler: TextureSampler, mirrorFromWorld: FloatArray) {
+    override fun showMirror(map: Texture, sampler: TextureSampler, mirrorFromWorld: FloatArray) {
         instance.setParameter("mirrorMap", map, sampler)
         instance.setParameter("mirrorFromWorld", MaterialInstance.FloatElement.MAT4, mirrorFromWorld, 0, 1)
         instance.setParameter(
@@ -38,7 +38,7 @@ internal class WaterSurface(
         )
     }
 
-    fun hideMirror(placeholder: Texture, sampler: TextureSampler) {
+    override fun hideMirror(placeholder: Texture, sampler: TextureSampler) {
         instance.setParameter("mirrorMap", placeholder, sampler)
         instance.setParameter("mirror", 0f, 0f)
     }

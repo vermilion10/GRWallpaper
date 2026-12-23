@@ -40,6 +40,7 @@ VIEW_HEIGHT = 1024
 VIEW_SPREAD = 2.0
 VIEW_NEAR = 0.1
 EMPTY = -1e9
+LEVEL = 0.95
 
 
 def is_water(material):
@@ -98,6 +99,19 @@ def fit_plane(surface, origin):
     normal = np.array([-slope_x, 1.0, -slope_z])
     length = np.linalg.norm(normal)
     return [*(normal / length).tolist(), float(-offset / length)]
+
+
+def level_plane(camera, triangles):
+    normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    areas = np.linalg.norm(normals, axis=1)
+    heights = triangles[:, :, 1].mean(1)
+    level = (np.abs(normals[:, 1]) > LEVEL * np.maximum(areas, 1e-12)) & (heights < camera["position"][1])
+    if not level.any():
+        return None
+    order = np.argsort(heights[level])
+    covered = np.cumsum(areas[level][order])
+    height = heights[level][order][np.searchsorted(covered, covered[-1] / 2)]
+    return [0.0, 1.0, 0.0, round(-float(height), 6)]
 
 
 def clip(triangles, distance):

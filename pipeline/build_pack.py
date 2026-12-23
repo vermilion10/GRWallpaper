@@ -21,7 +21,7 @@ from clock import CLOCKS, pivot, without_roll
 from modes import MODES
 from motion import MOVED, MotionBaker, decompose
 from turntable import SWITCH_ANIMATIONS, TURNTABLES, sample
-from water import MIRROR_KEYWORD, RIPPLE_SLOTS, WATER_COLORS, WATER_FLOATS, describe_water, is_water, ripple_image
+from water import MIRROR_KEYWORD, RIPPLE_SLOTS, WATER_COLORS, WATER_FLOATS, describe_water, is_water, level_plane, ripple_image
 
 FORMAT_VERSION = 2
 LANGUAGE_COLUMNS = {"ja": 0, "zh": 1, "ca": 2, "en": 3}
@@ -132,6 +132,7 @@ KEYWORD_FLOATS = {
         "_ThinFlim_ValidRange",
     ),
     "_QUICK_SPECULAR": ("_SpecularRange",),
+    "_XMIRROR_ON": ("_Mirror_Reflection", "_Mirror_Min_Reflection"),
 }
 OUTLINE_SHADER = "XCharacter/Outline"
 CLOTH_EFFECT_SHADER = "XCharacter/EffectCharacter"
@@ -274,6 +275,7 @@ class PackBuilder:
                 pbr["metallicRoughnessTexture"] = {"index": mask}
                 pbr["metallicFactor"] = 1
                 pbr["roughnessFactor"] = 1
+            self.assign_scene_metal(material)
             ramp = next((k for k in RAMP_TEXTURES if k in textures), None)
             if ramp is not None:
                 material["emissiveTexture"] = {"index": textures[ramp]}
@@ -442,6 +444,17 @@ class PackBuilder:
         if "_RampTex" in textures:
             material["occlusionTexture"] = {"index": textures["_RampTex"]}
 
+    def assign_scene_metal(self, material):
+        extras = material["extras"]
+        keywords = extras.get("keywords", [])
+        if "XScene/" not in extras.get("shader", "") or "_WORK_FLOW_PBR" not in keywords:
+            return
+        metal, rough = ("_MetallicMapScale", "_RoughnessMapScale") if "_MASK" in keywords else ("_Metallic", "_Roughness")
+        floats = extras.get("floats", {})
+        pbr = material["pbrMetallicRoughness"]
+        pbr["metallicFactor"] = floats.get(metal, 1)
+        pbr["roughnessFactor"] = floats.get(rough, 1)
+
     def assign_layer_textures(self, material, textures):
         pbr = material["pbrMetallicRoughness"]
         keywords = material["extras"]["keywords"]
@@ -556,6 +569,7 @@ class PackBuilder:
 
     def bake_water(self, camera):
         surfaces = {}
+        floors = {}
         solids = []
         for index, node in enumerate(self.doc["nodes"]):
             if "mesh" not in node or node.get("extras", {}).get("rendererEnabled") is False or not self.is_active(index):
@@ -566,6 +580,12 @@ class PackBuilder:
                     surfaces.setdefault(primitive["material"], []).append(self.world_triangles(index, primitive))
                 elif material.get("alphaMode", "OPAQUE") == "OPAQUE" and material.get("extras", {}).get("shader") not in (EFFECT_SHADER, SKY_SHADER):
                     solids.append((index, primitive))
+                if not is_water(material) and MIRROR_KEYWORD in material.get("extras", {}).get("keywords", []):
+                    floors.setdefault(primitive["material"], []).append(self.world_triangles(index, primitive))
+        plane = level_plane(camera, np.concatenate([part for parts in floors.values() for part in parts])) if floors else None
+        if plane is not None:
+            for source in floors:
+                self.doc["materials"][source]["extras"]["mirrorPlane"] = plane
         if not surfaces:
             return
         ground = [self.world_triangles(index, primitive) for index, primitive in solids]
