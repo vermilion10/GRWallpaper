@@ -118,7 +118,9 @@ OUTLINE_SHADER = "XCharacter/Outline"
 CLOTH_EFFECT_SHADER = "XCharacter/EffectCharacter"
 FADING_KEYWORDS = {"_ALPHABLEND_ON", "_CHARACTER_DISSOLUTION", "_USE_UV_INTENSITY_MASK"}
 SNOW_KEYWORDS = {"_XSNOW_MASK", "_XSNOW_NOISE"}
-SCENE_COLORS = ("_SnowMaskST", "_SnowWorldUvOffset", "_EmissionColor", "_SpecularColor", "_CubemapColor", "_BloomModColor", "_Wind_Dir")
+EMISSION_PICTURE = "_EmissionTex"
+EMISSION_PICTURE_KEYWORD = "_EMISSION_ADVANTAGE"
+SCENE_COLORS = ("_EmissionFlowSpeed", "_SnowMaskST", "_SnowWorldUvOffset", "_EmissionColor", "_SpecularColor", "_CubemapColor", "_BloomModColor", "_Wind_Dir")
 INDEX_TYPES = {5121: "<u1", 5123: "<u2", 5125: "<u4"}
 CHANNEL_KEYWORDS = {"_MUTLI_CHANEL_SKIN", "_MUTLI_CHANEL_SHADOW_COLOR"}
 DETAIL_TEXTURES = ("_PBRMask", "_DetailMap")
@@ -254,6 +256,10 @@ class PackBuilder:
                 material["emissiveTexture"] = {"index": textures[ramp]}
                 material["emissiveFactor"] = [1, 1, 1]
                 material["extras"]["ramp"] = ramp
+            if EMISSION_PICTURE_KEYWORD in material["extras"].get("keywords", []) and EMISSION_PICTURE in textures:
+                material["emissiveTexture"] = {"index": textures[EMISSION_PICTURE]}
+                material["emissiveFactor"] = [1, 1, 1]
+                material["extras"]["emissionPicture"] = True
             if "XCharacter/Character-" in material["extras"].get("shader", ""):
                 self.assign_character_textures(material, textures, ramp)
             elif material["extras"].get("shader") == CLOTH_EFFECT_SHADER and "_PBR" in material["extras"]["keywords"]:
@@ -583,6 +589,7 @@ class PackBuilder:
                 material["emissiveTexture"] = {"index": mask}
                 material["emissiveFactor"] = [1, 1, 1]
                 material["extras"]["snow"] = True
+                material["extras"].pop("emissionPicture", None)
 
     def ancestor_in(self, index, names):
         while index is not None:
@@ -672,6 +679,8 @@ class PackBuilder:
                 continue
             if "layers" in extras:
                 extras["transforms"] = {k: v for k, v in transforms.items() if k.startswith("_Splat")}
+            if extras.get("emissionPicture"):
+                extras["transforms"] = {EMISSION_PICTURE: transforms.get(EMISSION_PICTURE, [1, 1, 0, 0])}
             extras["params"] = {k: floats.get(k, default) for k, default in SCENE_FLOATS.items()}
             if "layers" in extras and "_Color" in colors:
                 extras["params"]["_Color"] = colors["_Color"]

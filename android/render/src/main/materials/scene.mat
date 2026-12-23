@@ -24,6 +24,8 @@ material {
     { type : float, name : clearCoatRoughnessFactor },
     { type : float4, name : tint },
     { type : float4, name : emission },
+    { type : float4, name : emissionFlow, precision : high },
+    { type : float, name : emissionPicture },
     { type : float3, name : specularTint },
     { type : float3, name : reflectionTint },
     { type : float3, name : bloomTint },
@@ -209,7 +211,16 @@ fragment {
         if (materialParams.plain > 0.5) color = base.rgb * (indirect + materialParams.lightColor * nol);
         color = mix(color * materialParams.shadowColor.rgb, color, shadow);
         if (materialParams.snow.x > 0.0) color = coverWithSnow(color, n, v);
-        color += base.rgb * materialParams.emission.rgb * mask.a * (1.0 - materialParams.plain);
+        vec3 glowing = base.rgb;
+#if ${LAYERS} == 0
+        if (materialParams.emissionPicture > 0.5) {
+            highp vec2 at = vec2(uv.x, 1.0 - uv.y) * materialParams.emissionFlow.xy + materialParams.emissionFlow.zw;
+            vec4 picture = texture(materialParams_emissiveMap, vec2(at.x, 1.0 - at.y));
+            glowing = picture.rgb;
+            mask.a *= picture.a;
+        }
+#endif
+        color += glowing * materialParams.emission.rgb * mask.a * (1.0 - materialParams.plain);
         color *= materialParams.bloomTint;
         float bloom = base.a * materialParams.occlusionAndBloom.y
             + mix(materialParams.occlusionAndBloom.y, materialParams.emission.a, mask.a) * (1.0 - materialParams.plain);

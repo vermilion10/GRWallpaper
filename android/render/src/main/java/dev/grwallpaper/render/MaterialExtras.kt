@@ -46,6 +46,7 @@ internal class MaterialExtras private constructor(source: JsonObject) {
     val ramp = source.primitive("ramp")?.contentOrNull
     val rimmed = source.primitive("rimmed")?.booleanOrNull ?: false
     val snowy = source.primitive("snow")?.booleanOrNull ?: false
+    val hasEmissionPicture = source.primitive("emissionPicture")?.booleanOrNull ?: false
     val reflection = source.primitive("reflection")?.contentOrNull?.toIntOrNull()
     val layerMask = source.list("layerMask").floats().takeIf { it.size == 4 }?.toFloatArray() ?: floatArrayOf(1f, 0f, 1f, 0f)
     val layers = source.primitive("layers")?.contentOrNull?.toIntOrNull() ?: 0

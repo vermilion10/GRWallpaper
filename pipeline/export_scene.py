@@ -336,7 +336,10 @@ class SceneExporter:
         }
         reflection = envs.get("_CubeMap")
         if "_CUSTOM_CUBETEX" in keywords and reflection is not None and reflection.m_Texture:
-            gltf_material["extras"]["ownReflection"] = self.export_own_reflection(reflection.m_Texture.deref())
+            try:
+                gltf_material["extras"]["ownReflection"] = self.export_own_reflection(reflection.m_Texture.deref())
+            except Exception as error:
+                print(f"reflection of {material.m_Name}: {error}", file=sys.stderr)
         self.gltf.doc["materials"].append(gltf_material)
         index = len(self.gltf.doc["materials"]) - 1
         self.material_cache[key] = index

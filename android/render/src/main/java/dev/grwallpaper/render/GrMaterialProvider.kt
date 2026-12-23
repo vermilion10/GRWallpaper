@@ -175,6 +175,8 @@ internal class GrMaterialProvider(
         instance.setVector("bloomTint", bloomTint(extras))
         instance.setParameter("wind", 0f, 0f, 0f, 0f)
         instance.setParameter("snow", 0f, 0f, 0f, 0f)
+        instance.setParameter("emissionPicture", if (extras.hasEmissionPicture) 1f else 0f)
+        instance.setVector4("emissionFlow", extras.transform(EMISSION_PICTURE))
         instance.setVector4("snowTransform", extras.vector("_SnowMaskST", floatArrayOf(1f, 1f, 0f, 0f)))
         val snowDrift = extras.vector("_SnowWorldUvOffset", FloatArray(4))
         instance.setParameter("snowWorldScale", snowDrift[0], snowDrift[1])
@@ -388,6 +390,7 @@ internal class GrMaterialProvider(
         const val ALPHA_MASK = 1
         const val AVERAGE_NOISE = 0.5f
         const val ALPHA_BLEND = 2
+        const val EMISSION_PICTURE = "_EmissionTex"
         const val CLIP_KEYWORD = "_ALPHACLIP"
         const val INVISIBLE = 0.004f
         const val OUTLINE_WIDTH = 0.0014f

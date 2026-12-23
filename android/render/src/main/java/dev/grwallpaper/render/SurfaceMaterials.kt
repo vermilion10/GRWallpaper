@@ -17,6 +17,8 @@ internal class SceneSurface(
 ) : SurfaceMaterial {
     private val reflectionStrength = extras.float("_CubemapIntensity", 1f)
     private val foggy = "XFOG_DISABLED" !in extras.keywords
+    private val emissionFlow = extras.transform("_EmissionTex")
+    private val emissionSpeed = extras.vector("_EmissionFlowSpeed", FloatArray(2))
     private var windPhase = 0f
     private var windFrequency = 0f
     private var windStrength = 0f
@@ -57,6 +59,11 @@ internal class SceneSurface(
     }
 
     override fun animate(seconds: Float) {
+        if (extras.hasEmissionPicture) {
+            emissionFlow[2] = (emissionFlow[2] + emissionSpeed[0] * seconds) % 1f
+            emissionFlow[3] = (emissionFlow[3] + emissionSpeed[1] * seconds) % 1f
+            instance.setVector4("emissionFlow", emissionFlow)
+        }
         val limits = extras.windLimits ?: return
         windPhase = (windPhase + windFrequency * seconds) % FULL_TURN
         instance.setParameter("wind", windStrength, windPhase, extras.float("_Wind_DistortScalar"), limits[0])

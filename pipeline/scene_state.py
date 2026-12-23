@@ -11,6 +11,7 @@ SKY_LOWEST_PITCH = -20.0
 ENVIRONMENT_FACE = 128
 REFLECTION_LEVELS = 7
 REFLECTION_WIDTH = 256
+HDR_REFLECTION_STRENGTH = 0.75
 SRGB_COLOR_SPACE = 1
 ENVIRONMENT_LEVELS = 6
 FACE_AXES = (
@@ -141,12 +142,18 @@ def image_data(texture):
     return bytes(get_resource_data(stream.path, texture.object_reader.assets_file, stream.offset, stream.size))
 
 
+def encode_hdr_reflection(pixels):
+    color = (pixels[:, :, :3] / 255.0) ** (1 / 2.2)
+    strength = np.full(pixels.shape[:2] + (1,), HDR_REFLECTION_STRENGTH)
+    return np.round(np.concatenate([color, strength], axis=2) * 255).astype(np.uint8)
+
+
 def decode_cubemap(texture, level):
     size = max(texture.m_Width >> level, 1)
     data = image_data(texture)
     face_bytes = len(data) // 6
     texture_format = TextureFormat(texture.m_TextureFormat)
-    block = {TextureFormat.DXT1: 8, TextureFormat.DXT5: 16, TextureFormat.BC7: 16}.get(texture_format)
+    block = {TextureFormat.DXT1: 8, TextureFormat.DXT5: 16, TextureFormat.BC7: 16, TextureFormat.BC6H: 16}.get(texture_format)
     offset = 0
     for previous in range(level):
         edge = max(texture.m_Width >> previous, 1)
@@ -160,6 +167,8 @@ def decode_cubemap(texture, level):
             pixels = texture2ddecoder.decode_bc3(data[start:], size, size)
         elif texture_format == TextureFormat.BC7:
             pixels = texture2ddecoder.decode_bc7(data[start:], size, size)
+        elif texture_format == TextureFormat.BC6H:
+            pixels = texture2ddecoder.decode_bc6(data[start:], size, size)
         elif texture_format in (TextureFormat.ARGB32, TextureFormat.RGBA32):
             pixels = data[start:start + size * size * 4]
         else:
@@ -169,6 +178,8 @@ def decode_cubemap(texture, level):
             array = array[:, :, [1, 2, 3, 0]]
         elif block:
             array = array[:, :, [2, 1, 0, 3]]
+        if texture_format == TextureFormat.BC6H:
+            array = encode_hdr_reflection(array)
         faces.append(array)
     return np.stack(faces)
 
