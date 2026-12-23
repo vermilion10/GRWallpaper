@@ -75,7 +75,11 @@ internal class PackModel(
 
     fun project(camera: StageCamera) = surfaces.forEach { it.project(camera) }
 
-    val turns = manifest.type == PackType.SCENE && asset.instance.animator.animationCount > 1
+    val turns by lazy { "switch0" in animations }
+
+    private val motions by lazy {
+        if (manifest.type == PackType.SCENE) SceneMotion.listOf(animations, asset.instance.animator::getAnimationDuration) else emptyList()
+    }
 
     fun turn(blend: StateBlend) {
         if (!turns) return
@@ -90,6 +94,7 @@ internal class PackModel(
 
     fun animate(seconds: Float, state: Int, camera: ParticleCamera) {
         surfaces.forEach { it.animate(seconds) }
+        motions.forEach { if (it.advance(seconds, state)) asset.instance.animator.applyAnimation(it.index, it.time) }
         clock?.update()
         batches.forEach { if (effects[it.materialName]?.visible != false) it.update(seconds, state, camera) }
     }

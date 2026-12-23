@@ -45,8 +45,10 @@ class SceneStateController(
     private var batteryState = 0
     private var watchingBattery = false
     private var tilt: TiltSwitch? = null
-    private var mode = SceneMode.AUTO
-    var tiltEnabled = true
+    private var sceneId: String? = null
+    private var settings = WallpaperSettings()
+    private val mode: Int get() = settings.sceneMode(sceneId)
+    private var tiltEnabled = true
         set(value) {
             if (field == value) return
             field = value
@@ -58,7 +60,8 @@ class SceneStateController(
     private var started = false
     private var listening = false
 
-    fun setRules(rules: PackStateSwitch?) {
+    fun setScene(id: String?, rules: PackStateSwitch?) {
+        sceneId = id
         clock = rules?.clock
         battery = rules?.battery
         tilt = rules?.takeIf { it.clock == null && it.battery == null }?.let(::TiltSwitch)
@@ -66,9 +69,11 @@ class SceneStateController(
         apply(immediately = true)
     }
 
-    fun setMode(value: Int) {
-        if (mode == value) return
-        mode = value
+    fun configure(value: WallpaperSettings) {
+        val previous = mode
+        settings = value
+        tiltEnabled = value.motion
+        if (mode == previous) return
         tilt?.reset()
         apply(immediately = false)
     }

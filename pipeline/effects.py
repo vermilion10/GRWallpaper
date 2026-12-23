@@ -6,6 +6,8 @@ from UnityPy.helpers.MeshHelper import MeshHandler
 SAMPLES = 12
 MESH_MODE = 4
 MAX_MESH_TRIANGLES = 160
+MAX_SIMPLIFIED_TRIANGLES = 1000
+FINEST_GRID = 40
 QUAD_CORNERS = ((-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5))
 QUAD_TRIANGLES = ((0, 1, 2), (0, 2, 3))
 
@@ -110,6 +112,26 @@ def read_mesh(pointer):
             colors = colors / 255.0
     triangles = np.concatenate([np.asarray(t, dtype=np.int64).reshape(-1, 3) for t in handler.get_triangles() if len(t)])
     return positions, uv, colors, triangles
+
+
+def simplify(positions, triangles, limit):
+    low = positions.min(axis=0)
+    longest = np.ptp(positions, axis=0).max()
+    for cells in range(FINEST_GRID, 2, -1):
+        grid = np.floor((positions - low) / longest * cells).astype(np.int64)
+        _, group = np.unique(grid, axis=0, return_inverse=True)
+        group = group.reshape(-1)
+        counts = np.bincount(group)
+        centers = np.stack([np.bincount(group, positions[:, axis]) / counts for axis in range(3)], axis=1)
+        order = np.argsort(np.linalg.norm(positions - centers[group], axis=1), kind="stable")
+        _, first = np.unique(group[order], return_index=True)
+        merged = order[first][group][triangles]
+        solid = (merged[:, 0] != merged[:, 1]) & (merged[:, 1] != merged[:, 2]) & (merged[:, 0] != merged[:, 2])
+        merged = merged[solid]
+        _, kept = np.unique(np.sort(merged, axis=1), axis=0, return_index=True)
+        if len(kept) <= limit:
+            return merged[np.sort(kept)]
+    return merged
 
 
 def quad_mesh():
@@ -232,8 +254,10 @@ def emitter(system, render, mesh_pointer):
         if not mesh_pointer:
             return None
         positions, uv, colors, triangles = read_mesh(mesh_pointer)
-        if len(triangles) > MAX_MESH_TRIANGLES:
+        if len(triangles) > MAX_SIMPLIFIED_TRIANGLES:
             return None
+        if len(triangles) > MAX_MESH_TRIANGLES:
+            triangles = simplify(positions, triangles, MAX_MESH_TRIANGLES)
         corners = triangles.reshape(-1)
         result["mesh"] = {
             "positions": [round(float(v), 4) for v in positions[corners].reshape(-1)],

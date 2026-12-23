@@ -143,8 +143,7 @@ class GrWallpaperService : WallpaperService() {
         private fun applySettings() {
             val loop = loop ?: return
             loop.frameRate = if (power.isPowerSaveMode) min(settings.frameRate, SAVER_FRAME_RATE) else settings.frameRate
-            states.setMode(settings.sceneMode)
-            states.tiltEnabled = settings.motion
+            states.configure(settings)
             loop.renderer.resolutionScale = Detail.scaleOf(settings.detail)
             loop.renderer.still = settings.idle == IdleMode.STILL
             loop.renderer.breeze = settings.breeze

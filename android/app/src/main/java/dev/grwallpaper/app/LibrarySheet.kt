@@ -68,7 +68,7 @@ class SheetActions(
     val import: () -> Unit,
     val select: (LibraryItem) -> Unit,
     val remove: (LibraryItem) -> Unit,
-    val setSceneMode: (Int) -> Unit,
+    val setSceneMode: (String, Int) -> Unit,
     val setFrameRate: (Int) -> Unit,
     val setVoice: (Boolean) -> Unit,
     val setMotion: (Boolean) -> Unit,
@@ -128,20 +128,20 @@ fun LibrarySheet(
             if (character != null && coatings.size > 1) CoatingChips(coatings, character, actions.select)
 
             val states = scene?.manifest?.states.orEmpty().map { it.name }
-            if (states.size > 1) {
-                val rules = scene?.manifest?.stateSwitch
+            if (scene != null && states.size > 1) {
+                val rules = scene.manifest.stateSwitch
                 val automatic = when {
                     rules?.clock != null -> "By time of day"
                     rules?.battery != null -> "By battery"
                     else -> "Tilt to switch"
                 }
                 val sensed = rules?.clock == null && rules?.battery == null
-                val offered = if (!sensed || settings.motion) listOf(SceneMode.AUTO to automatic) else emptyList()
+                val offered = if (rules != null && (!sensed || settings.motion)) listOf(SceneMode.AUTO to automatic) else emptyList()
                 SectionTitle("Scene state")
                 Choices(
                     options = offered + states.mapIndexed { index, name -> index to name },
-                    selected = settings.sceneMode.coerceIn(if (offered.isEmpty()) 0 else SceneMode.AUTO, states.lastIndex),
-                    onSelect = actions.setSceneMode,
+                    selected = settings.sceneMode(scene.manifest.id).coerceIn(if (offered.isEmpty()) 0 else SceneMode.AUTO, states.lastIndex),
+                    onSelect = { actions.setSceneMode(scene.manifest.id, it) },
                 )
             }
             SectionTitle("When idle")

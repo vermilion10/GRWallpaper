@@ -75,7 +75,7 @@ Tap **Library** to choose the scene and assistant, remove packs and change setti
 | Setting | What it does |
 | --- | --- |
 | Coating | Chooses the assistant's outfit. Shown when more than one coating of the assistant is imported |
-| Scene state | Keeps one state, or switches by itself. Most scenes switch when you tilt the device sideways and return to the first state after a minute. Scenes with a day and a night version follow the clock: day from 6:00 to 18:00, night otherwise. Scenes with a low-power version follow the battery: they dim at 20% and light up again while charging |
+| Scene state | Keeps one state, or switches by itself. Each scene remembers its own choice. Most scenes switch when you tilt the device sideways and return to the first state after a minute. Scenes with a day and a night version follow the clock: day from 6:00 to 18:00, night otherwise. Scenes with a low-power version follow the battery: they dim at 20% and light up again while charging. The concert scene has a music mode that you turn on here |
 | When idle | **Still** holds the picture until something happens and uses the least battery. **Calm** lets the assistant stand and breathe. **Lively** adds a silent random move every 25 to 60 seconds |
 | Touch reactions | Responds when you tap the assistant or shake the device |
 | Greetings | Reacts when you come back after an hour or more, after a longer absence of eight hours, when you have been around for an hour, and when the home screen stays open untouched for two minutes |

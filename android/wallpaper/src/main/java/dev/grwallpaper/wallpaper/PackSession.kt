@@ -33,7 +33,7 @@ class PackSession(
             }
             when (type) {
                 PackType.SCENE -> {
-                    states.setRules(pack?.manifest?.stateSwitch)
+                    states.setScene(pack?.manifest?.id, pack?.manifest?.stateSwitch)
                     music.setScene(pack)
                     reactions.setScene(pack?.manifest?.id)
                 }

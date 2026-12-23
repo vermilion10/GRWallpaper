@@ -92,6 +92,7 @@ val compileMaterials = tasks.register<CompileMaterials>("compileMaterials") {
             "scene_four_layers" to "scene.mat|BLENDING=$opaque|LAYERS=4|CUTOUT=;",
             "planet" to "planet.mat",
             "halo" to "halo.mat",
+            "spectrum" to "spectrum.mat|BLENDING=$alphaBlend",
             "toon_opaque" to "toon.mat|CLIPPED=0|BLENDING=$opaque|DETAILED=0|ATTRIBUTES=uv0, tangents",
             "toon_masked" to "toon.mat|CLIPPED=1|BLENDING=$opaque|DETAILED=0|ATTRIBUTES=uv0, tangents",
             "toon_blend" to "toon.mat|CLIPPED=1|BLENDING=$layeredMatte|DETAILED=0|ATTRIBUTES=uv0, tangents",

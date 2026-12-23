@@ -4,7 +4,12 @@ import dev.grwallpaper.packs.PackManifest
 import dev.grwallpaper.packs.PackStateSettings
 import kotlin.math.abs
 
-internal class SceneLook(private val first: PackStateSettings, private val second: PackStateSettings, val blend: Float) {
+internal class SceneLook(
+    private val first: PackStateSettings,
+    private val second: PackStateSettings,
+    val blend: Float,
+    val lightmapBlend: Float = blend,
+) {
     val lightDirection = direction { it.direction }
     val lightColor = color(first.intensity, second.intensity) { it.color }
     val ambient = color(first.ambientIntensity, second.ambientIntensity) { it.ambientColor }
@@ -86,7 +91,8 @@ internal class SceneLook(private val first: PackStateSettings, private val secon
         fun of(manifest: PackManifest?, blend: Float): SceneLook {
             val states = manifest?.states.orEmpty().map { it.settings }
             val first = states.firstOrNull() ?: PackStateSettings()
-            return SceneLook(first, states.getOrNull(1) ?: first, blend)
+            val lightmapBlend = if ((manifest?.lightmaps?.count ?: 0) > 1) blend else 0f
+            return SceneLook(first, states.getOrNull(1) ?: first, blend, lightmapBlend)
         }
     }
 }

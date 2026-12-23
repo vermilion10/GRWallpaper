@@ -18,6 +18,8 @@ import numpy as np
 from PIL import Image
 
 from clock import CLOCKS, pivot, without_roll
+from modes import MODES
+from motion import MotionBaker
 from turntable import SWITCH_ANIMATIONS, TURNTABLES, sample
 from water import MIRROR_KEYWORD, RIPPLE_SLOTS, WATER_COLORS, WATER_FLOATS, describe_water, is_water, ripple_image
 
@@ -144,6 +146,8 @@ DEFAULT_POST_PROCESS = {
     "bloomWeights": [0.35, 0.35, 0.35, 0.5],
 }
 LAYER_KEYWORDS = {"_XT2M": 2, "_XT4M": 4}
+LIT_PARTICLE = {"_DstBlend": 10.0, "_ColorMask": 14.0, "_EffectBrightness": 0.8}
+SPECTRUM_SHADER = "XAudioSpectrum/Bars"
 PLANET_SHADERS = ("XPlanet/XPlanet", "XPlanet/XPlanetAtmosphere")
 RGBM = {"encoding": "rgbm", "scale": 34.493242, "exponent": 2.2}
 GLTFPACK_FLAGS = ["-cc", "-km", "-ke"]
@@ -196,6 +200,7 @@ class PackBuilder:
         self.emitters = []
         self.turntable = {}
         self.clock_hands = {}
+        self.modes = {}
         self.shadowmasks = {}
         self.world = {}
         for material in self.doc["materials"]:
@@ -606,7 +611,6 @@ class PackBuilder:
             pivots[name] = len(nodes)
             roots.append(len(nodes))
             nodes.append({"name": name, "children": children})
-        self.doc["animations"] = []
         turning = {name: node for name, node in pivots.items() if name in self.turntable.get("pivots", {})}
         for turn, animation in enumerate(SWITCH_ANIMATIONS if turning else ()):
             samplers = []
@@ -618,12 +622,40 @@ class PackBuilder:
                 channels.append({"sampler": len(samplers), "target": {"node": node, "path": "rotation"}})
                 samplers.append({"input": times, "output": self.append_floats(rotations), "interpolation": "LINEAR"})
             self.doc["animations"].append({"name": animation, "samplers": samplers, "channels": channels})
-        if not turning:
-            del self.doc["animations"]
         return roots
 
+    def assign_modes(self, modes):
+        self.modes = modes
+        for node in self.doc["nodes"]:
+            extras = node.setdefault("extras", {})
+            if node["name"] in modes["states"]:
+                extras["stateActive"] = [state == modes["states"][node["name"]] for state in range(MAX_STATES)]
+            elif node["name"] in modes.get("hidden", ()):
+                extras["active"] = False
+                extras.pop("stateActive", None)
+
+    def add_motions(self, baker, moving):
+        for number, motion in enumerate(baker.motions):
+            tracks = [(node, source) for node, source, numbers in moving if number in numbers]
+            if not tracks:
+                continue
+            samplers = []
+            channels = []
+            times = self.append_floats(np.array(motion["times"])[:, None])
+            self.doc["accessors"][times].update(min=[0.0], max=[motion["times"][-1]])
+            for node, source in tracks:
+                for path, values in zip(("translation", "rotation", "scale"), baker.poses(number, source)):
+                    channels.append({"sampler": len(samplers), "target": {"node": node, "path": path}})
+                    samplers.append({"input": times, "output": self.append_floats(values), "interpolation": "LINEAR"})
+            state = self.modes.get("motions", {}).get(motion["name"])
+            name = f"motion{number}" if state is None else f"motion{number}@{state}"
+            self.doc["animations"].append({"name": name, "samplers": samplers, "channels": channels})
+
     def flatten_scene(self):
-        sets = self.doc["scenes"][0].pop("extras", {}).get("lightmapSets", [])
+        scene = self.doc["scenes"][0].pop("extras", {})
+        sets = scene.get("lightmapSets", [])
+        baker = MotionBaker(self.doc["nodes"], self.parents, node_matrix, scene.get("motions", []))
+        self.doc["animations"] = []
         if len(sets) > MAX_LIGHTMAP_SETS:
             print(f"Only the first {MAX_LIGHTMAP_SETS} of {len(sets)} lightmap sets are packed", file=sys.stderr)
             sets = sets[:MAX_LIGHTMAP_SETS]
@@ -631,6 +663,7 @@ class PackBuilder:
         nodes = []
         meshes = []
         members = {}
+        moving = []
         unsupported = 0
         for index, node in enumerate(self.doc["nodes"]):
             extras = node.get("extras", {})
@@ -652,11 +685,20 @@ class PackBuilder:
             hand = self.clock_hands.get(index)
             if hand:
                 members.setdefault(hand["node"], []).append(len(nodes))
-            nodes.append({"mesh": len(meshes), "matrix": self.world_matrix(index).T.flatten().tolist()})
+            motions = baker.moving(index) if pivot is None and not hand else []
+            if motions:
+                translation, rotation, scale = (values[0].tolist() for values in baker.poses(motions[0], index))
+                moving.append((len(nodes), index, motions))
+                nodes.append({"name": f"moving{index}", "mesh": len(meshes), "translation": translation, "rotation": rotation, "scale": scale})
+            else:
+                nodes.append({"mesh": len(meshes), "matrix": self.world_matrix(index).T.flatten().tolist()})
             meshes.append(mesh)
         self.doc["nodes"] = nodes
         self.doc["meshes"] = meshes
         self.doc["scenes"][0]["nodes"] = self.add_turntable(nodes, members)
+        self.add_motions(baker, moving)
+        if not self.doc["animations"]:
+            del self.doc["animations"]
         self.quantize_wind()
         for material in self.doc["materials"]:
             extras = material.setdefault("extras", {})
@@ -673,7 +715,7 @@ class PackBuilder:
                 extras["params"].update({k: colors[k] for k in WATER_COLORS if k in colors})
                 extras["transforms"] = {k: transforms[k] for k in RIPPLE_SLOTS if k in transforms}
                 continue
-            if extras.get("shader") in PLANET_SHADERS:
+            if extras.get("shader") in (*PLANET_SHADERS, SPECTRUM_SHADER):
                 extras["params"] = {**floats, **colors}
                 extras["transforms"] = transforms
                 continue
@@ -693,6 +735,8 @@ class PackBuilder:
         if state is None:
             return extras
         materials = [self.doc["materials"][p["material"]]["extras"] for p in mesh["primitives"] if "material" in p]
+        if all(material.get("shader") == SPECTRUM_SHADER for material in materials):
+            return {**extras, "stateValues": {"_Color": [[1.0, 1.0, 1.0, float(s == state)] for s in range(MAX_STATES)]}}
         if any(material.get("shader") != EFFECT_SHADER for material in materials):
             print(f"{self.doc['nodes'][index]['name']} belongs to one state but cannot fade", file=sys.stderr)
             return extras
@@ -752,6 +796,7 @@ class PackBuilder:
 
     def bake_emitter(self, index, extras, materials, meshes):
         emitter = dict(extras["emitter"])
+        self.light_as_effect(self.doc["materials"][emitter["material"]])
         material = self.material_for(emitter["material"], None, extras, materials)
         mirror = np.diag([-1.0, 1.0, 1.0, 1.0])
         emitter["material"] = self.doc["materials"][material]["name"]
@@ -772,6 +817,16 @@ class PackBuilder:
         self.doc["accessors"][attributes["POSITION"]].update(min=corners.min(0).tolist(), max=corners.max(0).tolist())
         meshes.append({"primitives": [{"attributes": attributes, "material": material}]})
         return {"mesh": len(meshes) - 1}
+
+    def light_as_effect(self, material):
+        extras = material["extras"]
+        if "XCharacter/" not in extras.get("shader", ""):
+            return
+        extras.update(shader=EFFECT_SHADER, keywords=[], params={}, floats=LIT_PARTICLE, colors={})
+        material["alphaMode"] = "BLEND"
+        material["pbrMetallicRoughness"].pop("metallicRoughnessTexture", None)
+        for slot in ("normalTexture", "occlusionTexture", "emissiveTexture", "extensions"):
+            material.pop(slot, None)
 
     def bake_wind(self, index, primitive, floats):
         world = self.world_matrix(index)
@@ -1163,11 +1218,16 @@ def build_scene(args):
         builder.turntable = turntable
         if str(args.scene_id) in CLOCKS:
             builder.assign_clock(CLOCKS[str(args.scene_id)])
+        modes = MODES.get(str(args.scene_id), {})
+        if modes:
+            builder.assign_modes(modes)
         builder.assign_snow(builder.doc["scenes"][0].get("extras", {}).get("states", []))
         builder.mark_rims()
         builder.separate_color_and_data()
         scene = builder.doc["scenes"][0].get("extras", {})
         settings = scene.get("states", [])[:MAX_STATES]
+        if "names" in modes:
+            settings = [copy.deepcopy(settings[0]) for _ in range(MAX_STATES)]
         post = {**DEFAULT_POST_PROCESS, **(scene.get("postProcess") or {}), "bloomThreshold": DEFAULT_POST_PROCESS["bloomThreshold"]}
         camera = camera_settings(builder, args.camera)
         dome = builder.assign_sky(settings)
@@ -1176,7 +1236,7 @@ def build_scene(args):
         reflections = builder.collect_reflections()
         model = builder.pack_model(SCENE_GEOMETRY_FLAGS, ["-tu", "normal,attrib"])
         thumb = builder.thumbnail(args.thumb)
-        names = meta["states"] or turntable.get("names") or [meta["name"]]
+        names = modes.get("names") or meta["states"] or turntable.get("names") or [meta["name"]]
         music = pack_music(args, staging)
         states = []
         for index in range(max(set_count, len(settings), 1)):
@@ -1191,7 +1251,7 @@ def build_scene(args):
                 if environment:
                     environment["image"] = builder.copy_image(environment["image"], environment["image"])
             states.append(state)
-        switch = state_switch(args.tables, args.scene_id) if len(states) > 1 else None
+        switch = state_switch(args.tables, args.scene_id) if len(states) > 1 and "names" not in modes else None
         if len(states) > 1 and meta["clock"]:
             switch = clock_switch(args.tables)
         if len(states) > 1 and meta["battery"]:

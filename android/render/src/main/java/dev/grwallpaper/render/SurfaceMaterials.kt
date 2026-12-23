@@ -29,7 +29,7 @@ internal class SceneSurface(
     }
 
     override fun apply(look: SceneLook) {
-        instance.setParameter("sceneState", look.blend)
+        instance.setParameter("sceneState", look.lightmapBlend)
         instance.setVector("lightDirection", look.lightDirection)
         instance.setVector("lightColor", look.lightColor)
         instance.setVector("ambient", look.ambient, look.ambientBlend)
@@ -282,6 +282,38 @@ internal class HaloSurface(private val instance: MaterialInstance, extras: Mater
 
     private fun MaterialInstance.setTint(name: String, extras: MaterialExtras, color: String) =
         setVector(name, extras.linearColor(color, ZERO), extras.alpha(color, 0f, 0f))
+}
+
+internal class SpectrumSurface(private val instance: MaterialInstance, private val extras: MaterialExtras) : SurfaceMaterial {
+    private val speed = extras.float("_RandomSpeed", 3f)
+    private var beats = 0f
+
+    init {
+        val strength = extras.float("_Emission", 1f)
+        listOf("lowColor" to "_BarColorLow", "highColor" to "_BarColorHigh").forEach { (name, source) ->
+            val color = extras.linearColor(source, ONE)
+            instance.setVector(name, FloatArray(3) { color[it] * strength })
+        }
+        instance.setParameter(
+            "bars",
+            extras.float("_SpectrumBarCount", 28f),
+            extras.float("_BarWidth", 0.5f),
+            extras.float("_RandomMin"),
+            extras.float("_RandomMax", 0.9f),
+        )
+        instance.setParameter("pace", 0f, 0f)
+    }
+
+    override fun apply(look: SceneLook) = instance.setParameter("opacity", extras.alpha("_Color", look.blend))
+
+    override fun animate(seconds: Float) {
+        beats = (beats + speed * seconds) % BEAT_WRAP
+        instance.setParameter("pace", beats, 0f)
+    }
+
+    private companion object {
+        const val BEAT_WRAP = 128f
+    }
 }
 
 internal fun MaterialInstance.setChannels(name: String, value: (Int) -> FloatArray) {

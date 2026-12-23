@@ -15,6 +15,7 @@ import dev.grwallpaper.packs.PackType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
 
 object SceneMode {
     const val AUTO = -1
@@ -43,7 +44,7 @@ data class PackSelection(val sceneId: String? = null, val characterId: String? =
 }
 
 data class WallpaperSettings(
-    val sceneMode: Int = SceneMode.AUTO,
+    val sceneModes: Map<String, Int> = emptyMap(),
     val frameRate: Int = 30,
     val voice: Boolean = true,
     val motion: Boolean = true,
@@ -56,7 +57,9 @@ data class WallpaperSettings(
     val musicVolume: Float = 0.6f,
     val packs: PackSelection = PackSelection(),
     val characterPositions: Map<String, CharacterPositions> = emptyMap(),
-)
+) {
+    fun sceneMode(sceneId: String?) = sceneModes[sceneId] ?: SceneMode.AUTO
+}
 
 private val Context.wallpaperPreferences: DataStore<Preferences> by preferencesDataStore("wallpaper")
 
@@ -75,7 +78,9 @@ class WallpaperSettingsStore(context: Context) {
         preferences.edit(StoredSettings::keepApplied)
     }
 
-    suspend fun setSceneMode(value: Int) = set(StoredSettings.SCENE_MODE, value)
+    suspend fun setSceneMode(sceneId: String, value: Int) {
+        preferences.edit { StoredSettings.setSceneMode(it, sceneId, value) }
+    }
 
     suspend fun setFrameRate(value: Int) = set(StoredSettings.FRAME_RATE, value)
 
@@ -113,7 +118,8 @@ class WallpaperSettingsStore(context: Context) {
 }
 
 internal object StoredSettings {
-    val SCENE_MODE = intPreferencesKey("scene_mode")
+    val SCENE_MODES = stringPreferencesKey("scene_modes")
+    val SHARED_SCENE_MODE = intPreferencesKey("scene_mode")
     val FRAME_RATE = intPreferencesKey("frame_rate")
     val VOICE = booleanPreferencesKey("voice")
     val MOTION = booleanPreferencesKey("camera_sway")
@@ -129,22 +135,29 @@ internal object StoredSettings {
     val CHARACTER_POSITIONS = stringPreferencesKey("character_positions")
     val LIBRARY_REVISION = intPreferencesKey("library_revision")
     private val APPLIED = booleanPreferencesKey("applied")
-    private val APPLIED_SCENE_MODE = intPreferencesKey("applied_scene_mode")
+    private val APPLIED_SCENE_MODES = stringPreferencesKey("applied_scene_modes")
+    private val APPLIED_SHARED_SCENE_MODE = intPreferencesKey("applied_scene_mode")
     private val APPLIED_SCENE_ID = stringPreferencesKey("applied_scene_id")
     private val APPLIED_CHARACTER_ID = stringPreferencesKey("applied_character_id")
     private val APPLIED_CHARACTER_POSITIONS = stringPreferencesKey("applied_character_positions")
 
-    fun draft(stored: Preferences) = read(stored, SCENE_MODE, SCENE_ID, CHARACTER_ID, CHARACTER_POSITIONS)
+    fun draft(stored: Preferences) = read(stored, sceneModes(stored, SCENE_MODES, SHARED_SCENE_MODE, SCENE_ID), SCENE_ID, CHARACTER_ID, CHARACTER_POSITIONS)
 
     fun applied(stored: Preferences) = if (stored[APPLIED] == true) {
-        read(stored, APPLIED_SCENE_MODE, APPLIED_SCENE_ID, APPLIED_CHARACTER_ID, APPLIED_CHARACTER_POSITIONS)
+        read(
+            stored,
+            sceneModes(stored, APPLIED_SCENE_MODES, APPLIED_SHARED_SCENE_MODE, APPLIED_SCENE_ID),
+            APPLIED_SCENE_ID,
+            APPLIED_CHARACTER_ID,
+            APPLIED_CHARACTER_POSITIONS,
+        )
     } else {
         draft(stored)
     }
 
     fun apply(stored: MutablePreferences) {
         stored[APPLIED] = true
-        stored.copy(SCENE_MODE, APPLIED_SCENE_MODE)
+        stored[APPLIED_SCENE_MODES] = Json.encodeToString(draft(stored).sceneModes)
         stored.copy(SCENE_ID, APPLIED_SCENE_ID)
         stored.copy(CHARACTER_ID, APPLIED_CHARACTER_ID)
         stored.copy(CHARACTER_POSITIONS, APPLIED_CHARACTER_POSITIONS)
@@ -154,6 +167,23 @@ internal object StoredSettings {
         if (stored[APPLIED] != true) apply(stored)
     }
 
+    fun setSceneMode(stored: MutablePreferences, sceneId: String, value: Int) {
+        stored[SCENE_MODES] = Json.encodeToString(draft(stored).sceneModes + (sceneId to value))
+    }
+
+    private fun sceneModes(
+        stored: Preferences,
+        modes: Preferences.Key<String>,
+        sharedMode: Preferences.Key<Int>,
+        sceneId: Preferences.Key<String>,
+    ): Map<String, Int> {
+        val saved = stored[modes]
+        if (saved != null) return runCatching { Json.decodeFromString<Map<String, Int>>(saved) }.getOrDefault(emptyMap())
+        val scene = stored[sceneId] ?: return emptyMap()
+        val shared = stored[sharedMode] ?: return emptyMap()
+        return mapOf(scene to shared)
+    }
+
     private fun <T> MutablePreferences.copy(from: Preferences.Key<T>, to: Preferences.Key<T>) {
         val value = this[from]
         if (value == null) remove(to) else this[to] = value
@@ -161,14 +191,14 @@ internal object StoredSettings {
 
     private fun read(
         stored: Preferences,
-        sceneMode: Preferences.Key<Int>,
+        sceneModes: Map<String, Int>,
         sceneId: Preferences.Key<String>,
         characterId: Preferences.Key<String>,
         positions: Preferences.Key<String>,
     ): WallpaperSettings {
         val defaults = WallpaperSettings()
         return WallpaperSettings(
-            sceneMode = stored[sceneMode] ?: defaults.sceneMode,
+            sceneModes = sceneModes,
             frameRate = stored[FRAME_RATE] ?: defaults.frameRate,
             voice = stored[VOICE] ?: defaults.voice,
             motion = stored[MOTION] ?: defaults.motion,

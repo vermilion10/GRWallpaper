@@ -1,0 +1,43 @@
+material {
+    name : grspectrum,
+    shadingModel : unlit,
+    ${BLENDING}
+    culling : none,
+    depthWrite : false,
+    flipUV : false,
+    requires : [ uv0 ],
+    variantFilter : [ fog, vsm, ssr, stereo, skinning ],
+    parameters : [
+    { type : float4, name : baseColorFactor },
+    { type : float3, name : emissiveFactor },
+    { type : float, name : metallicFactor },
+    { type : float, name : roughnessFactor },
+    { type : float, name : normalScale },
+    { type : float, name : aoStrength },
+    { type : float3, name : lowColor },
+    { type : float3, name : highColor },
+    { type : float4, name : bars },
+    { type : float2, name : pace },
+    { type : float, name : opacity }
+    ]
+}
+
+fragment {
+    float chance(float bar, float beat) {
+        return fract(sin(bar * 12.9898 + mod(beat, 128.0) * 78.233) * 43758.5453);
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec2 uv = vec2(getUV0().x, 1.0 - getUV0().y);
+        float place = uv.x * materialParams.bars.x;
+        float bar = floor(place);
+        float beat = floor(materialParams.pace.x);
+        float level = mix(chance(bar, beat), chance(bar, beat + 1.0), smoothstep(0.0, 1.0, fract(materialParams.pace.x)));
+        float height = mix(materialParams.bars.z, materialParams.bars.w, level);
+        float across = abs(fract(place) - 0.5) * 2.0;
+        float shown = step(across, materialParams.bars.y) * step(uv.y, height);
+        vec3 color = mix(materialParams.lowColor, materialParams.highColor, uv.y);
+        material.baseColor = vec4(color, shown * materialParams.opacity);
+    }
+}

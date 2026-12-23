@@ -65,6 +65,7 @@ internal class GrMaterialProvider(
             name == "water" -> configureWater(instance, parsed)
             name == "planet" -> configurePlanet(instance, parsed)
             name == "halo" -> created += HaloSurface(instance, parsed)
+            name == "spectrum" -> created += SpectrumSurface(instance, parsed)
             name == "outline" -> configureOutline(instance, parsed)
             name == "prop" || name == "spectral" -> configureProp(instance, parsed, name == "spectral")
             name.startsWith("effect") -> configureEffect(instance, parsed, key)
@@ -113,6 +114,7 @@ internal class GrMaterialProvider(
         extras.shader.startsWith("XWater/") -> "water"
         extras.shader == "XPlanet/XPlanet" -> "planet"
         extras.shader == "XPlanet/XPlanetAtmosphere" -> "halo"
+        extras.shader == "XAudioSpectrum/Bars" -> "spectrum"
         extras.shader == "XCharacter/Outline" -> "outline"
         extras.shader == "XEffect/Effect" -> {
             val family = if (extras.rimmed) "effect_rim" else "effect"
@@ -180,6 +182,7 @@ internal class GrMaterialProvider(
         instance.setParameter("snow", 0f, 0f, 0f, 0f)
         instance.setParameter("emissionPicture", if (extras.hasEmissionPicture) 1f else 0f)
         instance.setVector4("emissionFlow", extras.transform(EMISSION_PICTURE))
+        instance.setParameter("snowOnSurface", if ("_XSNOW_MASK" in extras.keywords) 1f else 0f)
         instance.setVector4("snowTransform", extras.vector("_SnowMaskST", floatArrayOf(1f, 1f, 0f, 0f)))
         val snowDrift = extras.vector("_SnowWorldUvOffset", FloatArray(4))
         instance.setParameter("snowWorldScale", snowDrift[0], snowDrift[1])

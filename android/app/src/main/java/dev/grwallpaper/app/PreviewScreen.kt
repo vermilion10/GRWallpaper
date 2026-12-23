@@ -122,10 +122,7 @@ fun PreviewScreen() {
         }
     }
 
-    LaunchedEffect(settings.sceneMode, settings.motion) {
-        states.tiltEnabled = settings.motion
-        states.setMode(settings.sceneMode)
-    }
+    LaunchedEffect(settings.sceneModes, settings.motion) { states.configure(settings) }
 
     LaunchedEffect(settings.voice, settings.touch, settings.idle) {
         reactions.voiceEnabled = settings.voice
@@ -258,7 +255,7 @@ fun PreviewScreen() {
                 import = { importer.launch(ANY_FILE) },
                 select = { scope.launch { store.selectPack(it.manifest.type, it.manifest.id) } },
                 remove = { scope.launch { library.remove(it) } },
-                setSceneMode = { scope.launch { store.setSceneMode(it) } },
+                setSceneMode = { id, mode -> scope.launch { store.setSceneMode(id, mode) } },
                 setFrameRate = { scope.launch { store.setFrameRate(it) } },
                 setVoice = { scope.launch { store.setVoice(it) } },
                 setMotion = { scope.launch { store.setMotion(it) } },

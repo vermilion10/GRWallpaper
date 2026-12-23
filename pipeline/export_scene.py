@@ -15,6 +15,7 @@ from UnityPy.helpers.MeshHelper import MeshHandler
 
 import effects
 import scene_state
+from motion import scene_motions
 from timeline import StateTimelines
 
 ARRAY_BUFFER = 34962
@@ -165,6 +166,7 @@ class SceneExporter:
         self.out_dir = out_dir
         self.gltf = GltfBuilder()
         self.mesh_cache = {}
+        self.animators = []
         self.material_cache = {}
         self.texture_cache = {}
         self.lightmap_by_renderer = {}
@@ -809,6 +811,7 @@ class SceneExporter:
         index = len(self.gltf.doc["nodes"]) - 1
         if children:
             node["children"] = children
+        self.animators += [(index, c) for c in components if c.type.name == "Animator"]
         return index
 
     def rigid_bone(self, renderer):
@@ -845,6 +848,7 @@ class SceneExporter:
             "sceneSettings": settings,
             "states": states,
             "postProcess": self.post_process,
+            "motions": scene_motions(self.gltf.doc["nodes"], self.animators),
             "coordinateNote": "lightmaps[].scaleOffset applies to TEXCOORD_1: uv1 * xy + zw",
         }
         self.gltf.write(self.out_dir, name)
