@@ -61,14 +61,14 @@ class ReactionController(
     }
 
     fun tap(x: Float, y: Float) {
-        if (!touchEnabled || isBusy || !renderer.touchesCharacter(x, y)) return
+        if (!active || !touchEnabled || isBusy || !renderer.touchesCharacter(x, y)) return
         taps++
         handler.removeCallbacks(finishTaps)
         handler.postDelayed(finishTaps, TAP_INTERVAL_MILLIS)
     }
 
     fun respond(trigger: String): Boolean {
-        if (isBusy || voice.isAnotherSpeaking || !renderer.hasCharacter) return false
+        if (!active || isBusy || voice.isAnotherSpeaking || !renderer.hasCharacter) return false
         picker?.pick(trigger)?.let(::perform)
         return true
     }
@@ -78,6 +78,7 @@ class ReactionController(
         handler.removeCallbacks(finishTaps)
         handler.removeCallbacks(wander)
         silence()
+        renderer.stopPlaying()
     }
 
     private fun silence() {

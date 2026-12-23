@@ -149,6 +149,12 @@ class GrRenderer(context: Context, backend: Engine.Backend = Engine.Backend.OPEN
         clip = ClipPlayback(animation, index, model.asset.instance.animator.getAnimationDuration(index), speaking)
     }
 
+    fun stopPlaying() {
+        if (clip == null) return
+        clip = null
+        wake()
+    }
+
     fun wake() {
         restlessSeconds = SETTLE_SECONDS
     }
