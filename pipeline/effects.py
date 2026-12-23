@@ -61,6 +61,14 @@ def linear_rgba(color):
     return [round(srgb_to_linear(max(color[k], 0.0)), 5) for k in "rgb"] + [round(color["a"], 5)]
 
 
+def stored_rgba(color):
+    return [round(color[k], 5) for k in "rgba"]
+
+
+def color_reader(render):
+    return linear_rgba if render.get("m_ApplyActiveColorSpace", True) else stored_rgba
+
+
 def gradient_value(keys, time):
     if time <= keys[0][0]:
         return keys[0][1]
@@ -71,9 +79,9 @@ def gradient_value(keys, time):
     return keys[-1][1]
 
 
-def sample_gradient(gradient):
+def sample_gradient(gradient, read):
     colors = [
-        (gradient[f"ctime{i}"] / 65535, linear_rgba(gradient[f"key{i}"])[:3])
+        (gradient[f"ctime{i}"] / 65535, read(gradient[f"key{i}"])[:3])
         for i in range(gradient["m_NumColorKeys"])
     ]
     alphas = [
@@ -87,14 +95,14 @@ def sample_gradient(gradient):
     return result
 
 
-def color_range(source):
+def color_range(source, read):
     mode = source["minMaxState"]
     if mode == 0:
-        return [[linear_rgba(source["maxColor"])]] * 2
+        return [[read(source["maxColor"])]] * 2
     if mode == 2:
-        return [[linear_rgba(source["minColor"])], [linear_rgba(source["maxColor"])]]
-    high = sample_gradient(source["maxGradient"])
-    return [sample_gradient(source["minGradient"]) if mode == 3 else high, high]
+        return [[read(source["minColor"])], [read(source["maxColor"])]]
+    high = sample_gradient(source["maxGradient"], read)
+    return [sample_gradient(source["minGradient"], read) if mode == 3 else high, high]
 
 
 def vector(source):
@@ -173,9 +181,10 @@ def static_geometry(system, render, mesh_pointer):
     scale = [size_x] * 3
     if initial["size3D"]:
         scale = [size_x, float(middle(value_range(initial["startSizeY"]))), float(middle(value_range(initial["startSizeZ"])))]
-    color = middle(color_range(initial["startColor"]))
+    read = color_reader(render)
+    color = middle(color_range(initial["startColor"], read))
     if system["ColorModule"]["enabled"]:
-        color = color * middle(color_range(system["ColorModule"]["gradient"]))
+        color = color * middle(color_range(system["ColorModule"]["gradient"], read))
     return (positions + np.array(pivot(render))) * np.array(scale), uv, colors * color, triangles
 
 
@@ -183,6 +192,7 @@ def emitter(system, render, mesh_pointer):
     initial = system["InitialModule"]
     emission = system["EmissionModule"]
     shape = system["ShapeModule"]
+    read = color_reader(render)
     result = {
         "duration": system["lengthInSec"],
         "speed": system["simulationSpeed"],
@@ -192,7 +202,7 @@ def emitter(system, render, mesh_pointer):
         "life": value_range(initial["startLifetime"]),
         "startSpeed": value_range(initial["startSpeed"]),
         "size": value_range(initial["startSize"]),
-        "color": color_range(initial["startColor"]),
+        "color": color_range(initial["startColor"], read),
         "gravity": value_range(initial["gravityModifier"]),
         "rate": value_range(emission["rateOverTime"]),
         "bursts": [
@@ -231,7 +241,7 @@ def emitter(system, render, mesh_pointer):
         if module["separateAxes"]:
             result["sizeYOverLife"] = value_range(module["y"])
     if system["ColorModule"]["enabled"]:
-        result["colorOverLife"] = color_range(system["ColorModule"]["gradient"])
+        result["colorOverLife"] = color_range(system["ColorModule"]["gradient"], read)
     if system["RotationModule"]["enabled"]:
         module = system["RotationModule"]
         zero = [[0.0], [0.0]]
