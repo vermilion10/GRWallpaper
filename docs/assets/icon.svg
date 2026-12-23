@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="512" height="512">
+  <defs>
+    <clipPath id="tile"><rect x="18" y="18" width="72" height="72" rx="17"/></clipPath>
+    <clipPath id="screen"><rect x="38" y="27" width="32" height="48" rx="6"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <path fill="#16302E" d="M18 18h72v72h-72z"/>
+    <rect x="38" y="27" width="32" height="48" rx="6" fill="#F4E3C8"/>
+    <g clip-path="url(#screen)">
+      <circle cx="57" cy="44" r="9" fill="#E2603F"/>
+      <path fill="#8DB3A6" d="M36 62L46 50L54 58L62 51L72 61V82H36Z"/>
+    </g>
+    <path fill="#3F7A6C" d="M0 74C16 74 27 58 41 58C51 58 53 66 61 66C68 66 71 62 78 62C90 62 98 70 108 70V108H0Z"/>
+  </g>
+</svg>

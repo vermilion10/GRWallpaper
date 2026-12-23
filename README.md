@@ -1,122 +1,74 @@
-# GRWallpaper
+<p align="center">
+  <img src="docs/assets/icon.svg" alt="GRWallpaper icon: a phone screen with a sun and mountains, standing in a green landscape" width="112">
+</p>
 
-A 3D live wallpaper for Android that brings the lobby scenes and characters of a certain hack-and-slash action game to your home screen. Pick a scene and an assistant, tune the camera and effects, and tap the assistant to hear a voice line.
+<h1 align="center">GRWallpaper</h1>
 
+<p align="center">
+  A 3D live wallpaper for Android that brings the lobby scenes and characters<br>of a certain hack-and-slash action game to your home screen.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Android-12%2B-3F7A6C?logo=android&logoColor=white" alt="Android 12 or newer">
+  <img src="https://img.shields.io/badge/Kotlin-2.3-E2603F?logo=kotlin&logoColor=white" alt="Kotlin 2.3">
+  <a href="https://github.com/google/filament"><img src="https://img.shields.io/badge/Renderer-Filament-16302E" alt="Rendered with Filament"></a>
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="docs/building-packs.md">Building packs</a>
+</p>
+
+> [!IMPORTANT]
 > Fan-made and unofficial. GRWallpaper ships with no game assets; you build asset packs yourself from a copy of the game you own, for personal use only.
 
 ## Features
 
-- Real-time 3D scenes with their baked lighting, rendered natively with [Filament](https://github.com/google/filament)
-- Atmosphere from the original scene data: sky, distance and height fog, reflections, color grading, bloom, drifting mist, light shafts, waterfalls, rippling water with mirrored scenery, snow and moss, scenery that turns between seasons, leaves and birds
-- 3D assistant characters with toon shading, metal and sparkle effects, lip-synced voice lines, touch reactions, greetings when you return, props such as instruments, and hair and clothes that move with them
-- Scene states switched by tilting the phone, day and night versions that follow the clock, rooms that dim when the battery runs low, working clock hands, and optional scene music
-- Coatings: switch between the outfits of an assistant, each with its own effects and props
-- Home-screen parallax and gyroscope camera sway
-- Assistant placement: drag to move, pinch to resize, and turn, saved for each assistant in portrait and landscape
-- Material 3 Expressive app for browsing, previewing and customizing scenes and assistants
-- Battery-aware rendering: stops when hidden, with a still mode, three detail levels, 30/60 fps caps and a battery saver mode
+| | |
+| --- | --- |
+| **Scenes** | Real-time 3D with the original baked lighting, fog, reflections, color grading, bloom, mist, light shafts, snow and rippling water |
+| **Scene states** | Change with a tilt of the device, the time of day or the battery level |
+| **Assistants** | Toon-shaded characters with moving hair and clothes, props, touch reactions, greetings and lip-synced voice lines |
+| **Coatings** | Switch between the outfits of an assistant, each with its own effects and props |
+| **Placement** | Drag, pinch and turn the assistant, saved separately for portrait and landscape |
+| **Motion** | Home screen parallax and gyroscope camera sway |
+| **Music** | Optional scene tracks that make way for other audio |
+| **Battery** | Stops rendering when hidden, with a still mode, three detail levels and 30 or 60 fps |
 
-## Status
+## Installation
 
-Early development. The asset pipeline builds scene and character packs. The app imports and manages packs, previews them in 3D and sets the live wallpaper, which has atmosphere effects, scene states switched by tilt or time of day, gyroscope sway, page parallax, reactions to taps, shakes and returning, voice lines, scene music, and hair and cloth movement. The assistant can be moved, resized and turned.
+There is no prebuilt download, so you build the app and the packs yourself.
 
-## How it works
+You need a device with Android 12 (API 31) or newer and OpenGL ES 3.0, and a computer with JDK 21 and the Android SDK (platform 37).
 
-```mermaid
-flowchart LR
-    A[Game bundles] -->|decrypt| B[Plain Unity bundles]
-    B -->|export_scene.py| C[glTF + lightmaps]
-    C -->|optimize| D[GLB + KTX2]
-    D -->|build_pack.py| E[.grpack]
-    E -->|import| F[GRWallpaper app]
-```
+1. Build the app. Shaders are compiled during the build with a `matc` compiler that Gradle downloads.
 
-Asset packs (`.grpack`) are zip files holding GLB models, KTX2 textures, Opus audio and a `manifest.json`. The app imports them from device storage.
+   ```bash
+   cd android
+   ./gradlew :app:assembleRelease
+   ```
 
-## Requirements
+2. Install it on a connected device. The release build is signed with the local debug key, so it installs directly.
 
-- Android 12 (API 31) or newer, with OpenGL ES 3.0
-- To build packs: Python 3.11+ with [uv](https://docs.astral.sh/uv/), [Blender](https://www.blender.org/) 4.2 or newer, a native [gltfpack](https://github.com/zeux/meshoptimizer/releases) and ffmpeg
+   ```bash
+   adb install app/build/outputs/apk/release/app-release.apk
+   ```
 
-## Building packs
+3. Build at least one scene pack and one character pack by following [Building asset packs](docs/building-packs.md).
 
-List the scenes available in your extracted game tables:
+Debug builds (`:app:assembleDebug`) also work but use noticeably more CPU.
 
-```bash
-python pipeline/recon.py path/to/extracted/tables
-```
-
-Export a scene prefab from a folder of decrypted bundles to glTF. The output keeps the scene hierarchy, PBR materials, both texture UV sets, per-object lightmap scale/offset for every lightmap set, camera, gyroscope and UV-scroll settings, scene states with the material changes and objects that belong to each one, and particle effects as glTF extras:
-
-```bash
-uv run pipeline/export_scene.py path/to/decrypted uimain3dalpha01.prefab --output out/scene
-```
-
-Render a preview from the lobby camera with the baked lighting applied (`--set` picks the lightmap set, i.e. the scene state):
-
-```bash
-blender -b --factory-startup -P pipeline/blender/preview_scene.py -- out/scene/scene.gltf preview.png --set 0
-```
-
-Export a character with its skeleton, skin weights, facial blendshapes, animation clips and spring-bone settings for hair and cloth. `--clips` selects clips by a substring of their asset path and can be repeated:
-
-```bash
-uv run pipeline/export_character.py path/to/decrypted r1luxiyamd010021.prefab --clips r1luxiyamdcommondisplay --output out/character
-```
-
-Some animations use an object that the game keeps in a separate effect prefab, such as an instrument. `--effects-from` adds a folder of decrypted effect bundles, and `--effect CLIP=PREFAB` attaches a prefab to one animation (`CLIP@NODE=PREFAB` attaches it to a specific node). Both can be repeated. The object appears only while that animation plays.
-
-Render the character posed at a frame of one of its clips:
-
-```bash
-blender -b --factory-startup -P pipeline/blender/preview_character.py -- out/character/character.gltf preview.png --clip UiStand1 --frame 40
-```
-
-Export the stage: the camera that frames the character and the point it stands on, taken from the UI model prefab the game pairs with the scene:
-
-```bash
-uv run pipeline/export_stage.py path/to/decrypted uimodelphotograph.prefab --output out/stage.json
-```
-
-Bundle an export into a `.grpack`. Scene objects are merged by material with their lightmap placement baked in, and hidden objects are left out. Character parts that the game hides in its lobby are left out too. Scenes that rotate their surroundings between states get a turn animation, defined in `pipeline/turntable.py`. Meshes are compressed with [gltfpack](https://github.com/zeux/meshoptimizer). Names, states, subtitles, voice cues, scene music and per-character camera and position adjustments come from the game tables:
-
-```bash
-uv run pipeline/build_pack.py scene --export out/scene --tables path/to/tables --scene-id 14000018 --audio path/to/music/wavs --stage out/stage.json --thumb preview.png --gltfpack path/to/gltfpack --compress-textures --output packs
-uv run pipeline/build_pack.py character --export out/character --tables path/to/tables --character-id 1021001 --voices path/to/voice/wavs --gltfpack path/to/gltfpack --compress-textures --output packs
-```
-
-`--compress-textures` encodes textures as KTX2 and needs a native gltfpack build.
-
-Build the coatings of a character in one step. The script finds the bundles, clips and effects of each coating, decrypts them with the asset tool, exports them and writes one pack per coating. The app groups the packs under one assistant:
-
-```bash
-uv run --with numpy --with Pillow --with UnityPy python pipeline/coatings.py --character-id 1021001 --pgrasset path/to/asset-tool --game-dir path/to/game --tables path/to/tables --names path/to/names.txt --asset-index path/to/assets.tsv --voices path/to/voice/wavs --gltfpack path/to/gltfpack --output packs
-```
-
-`--list` shows the coatings without building them, coating ids can be given instead of a character id, and `--texture-size 512` makes smaller packs for devices short on memory.
-
-## Building the app
-
-Building needs JDK 21 and the Android SDK (platform 37). Shaders are compiled during the build with a `matc` compiler that Gradle downloads.
-
-```bash
-cd android
-./gradlew :app:assembleRelease
-```
-
-The release build is signed with the local debug key, so it installs directly. Debug builds (`:app:assembleDebug`) work too but use noticeably more CPU.
-
-Install the APK:
-
-```bash
-adb install app/build/outputs/apk/release/app-release.apk
-```
-
-## Using the app
+## Usage
 
 1. Copy your `.grpack` files to the device, for example to the Downloads folder.
 2. Open GRWallpaper, tap **Import packs** and select them. You can pick several at once. Importing a newer build of a pack replaces the old one.
 3. Tap **Set wallpaper**. The scene, assistant, scene state and position you pick are only previewed in the app until you tap it again.
+
+Tap the assistant, in the app or on an empty spot of the home screen over them, to play a reaction. Several quick taps trigger a different one.
+
+### Settings
 
 Tap **Library** to choose the scene and assistant, remove packs and change settings:
 
@@ -134,11 +86,35 @@ Tap **Library** to choose the scene and assistant, remove packs and change setti
 | Frame rate | 30 or 60 fps. Battery Saver limits the wallpaper to 30 fps |
 | Breeze | Stirs hair and clothes while the assistant stands still |
 
-Voice lines and music follow the media volume, so they also play while the ringer is on silent. Turn the media volume down or switch them off to keep the wallpaper quiet.
+> [!NOTE]
+> Voice lines and music follow the media volume, so they also play while the ringer is on silent. Turn the media volume down or switch them off to keep the wallpaper quiet.
 
 The wallpaper picks up these changes without being set again. It stops rendering while it is hidden or the screen is off.
 
-Tap the assistant, in the app or on an empty spot of the home screen over them, to play a reaction. Several quick taps trigger a different one.
+## How it works
+
+A pipeline on the computer turns the game's bundles into compact packs. The app only reads those packs.
+
+```mermaid
+flowchart LR
+    subgraph Computer
+        A[Game bundles] -->|decrypt| B[Unity bundles]
+        B -->|export| C[glTF and lightmaps]
+        C -->|compress and bundle| D[.grpack]
+    end
+    subgraph Device
+        D -->|import| E[GRWallpaper app]
+        E --> F[Home and lock screen]
+    end
+```
+
+| Folder | Contents |
+| --- | --- |
+| `android/app` | The app: preview, library and settings |
+| `android/wallpaper` | The live wallpaper service, reactions, sensors and audio |
+| `android/render` | The Filament renderer and its materials |
+| `android/packs` | Pack format and import |
+| `pipeline` | Python scripts that export assets and build packs |
 
 ## Disclaimer
 
