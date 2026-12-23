@@ -23,6 +23,7 @@ internal class GrMaterialProvider(
 
     private val materials = HashMap<String, Material>()
     private val created = ArrayList<SurfaceMaterial>()
+    private val used = LinkedHashSet<Material>()
     private val white = solidTexture(engine, 255, 255, 255)
     private val flatNormal = solidTexture(engine, 128, 128, 255)
     private val noEnvironment = blackCubemap(engine)
@@ -38,6 +39,8 @@ internal class GrMaterialProvider(
     )
 
     fun takeCreated(): List<SurfaceMaterial> = created.toList().also { created.clear() }
+
+    fun takeUsed(): List<Material> = used.toList().also { used.clear() }
 
     fun material(name: String): Material = materials.getOrPut(name) {
         val bytes = assets.open("materials/$name.filamat").use { it.readBytes() }
@@ -56,7 +59,7 @@ internal class GrMaterialProvider(
         mapUvSets(uvMap)
         val parsed = MaterialExtras.parse(extras)
         val name = materialName(key, parsed)
-        val instance = material(name).createInstance(label ?: name)
+        val instance = material(name).also(used::add).createInstance(label ?: name)
         when {
             name == "sky" -> configureSky(instance, key)
             name == "water" -> configureWater(instance, parsed)

@@ -16,8 +16,14 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.max
 
-internal class PostProcessor(private val engine: Engine, highlightsMaterial: Material, compositeMaterial: Material) {
+internal class PostProcessor(
+    private val engine: Engine,
+    highlightsMaterial: Material,
+    glowMaterial: Material,
+    compositeMaterial: Material,
+) {
     private val highlights = FullscreenPass(engine, highlightsMaterial)
+    private val glow = FullscreenPass(engine, glowMaterial)
     private val composite = FullscreenPass(engine, compositeMaterial)
     private val neutralLut = solidTexture(engine, 255, 255, 255)
     private val linear = TextureSampler(
@@ -43,7 +49,7 @@ internal class PostProcessor(private val engine: Engine, highlightsMaterial: Mat
         this.settings = settings
         highlights.instance.setParameter("threshold", settings.bloomThreshold, settings.bloomScale)
         val (first, second, third, fourth) = settings.bloomWeights
-        composite.instance.setParameter("bloomWeights", first, second, third, fourth)
+        glow.instance.setParameter("bloomWeights", first, second, third, fourth)
         composite.instance.setParameter("factors", settings.sceneFactor, settings.bloomFactor)
         composite.instance.setParameter("curve", settings.exposure, settings.contrast)
         composite.instance.setParameter("lutMap", lut ?: neutralLut, linear)
@@ -57,12 +63,16 @@ internal class PostProcessor(private val engine: Engine, highlightsMaterial: Mat
         release()
         val buffers = FrameBuffers(engine, width, height)
         highlights.view.resize(buffers.bloomWidth, buffers.bloomHeight, buffers.bloomTarget)
+        glow.view.resize(buffers.bloomWidth, buffers.bloomHeight, buffers.glowTarget)
         composite.view.resize(outputWidth, outputHeight, null)
         highlights.instance.setParameter("colorMap", buffers.color, linear)
         highlights.instance.setParameter("texelSize", 0.5f / buffers.bloomWidth, 0.5f / buffers.bloomHeight)
         composite.instance.setParameter("colorMap", buffers.color, linear)
-        composite.instance.setParameter("bloomMap", buffers.bloom, trilinear)
-        composite.instance.setParameter("bloomTexelSize", 1f / buffers.bloomWidth, 1f / buffers.bloomHeight)
+        glow.instance.setParameter("bloomMap", buffers.bloom, trilinear)
+        composite.instance.setParameter("glowMap", buffers.glow, linear)
+        listOf(glow, composite).forEach {
+            it.instance.setParameter("bloomTexelSize", 1f / buffers.bloomWidth, 1f / buffers.bloomHeight)
+        }
         frame = buffers
     }
 
@@ -71,6 +81,7 @@ internal class PostProcessor(private val engine: Engine, highlightsMaterial: Mat
         if (settings.bloomFactor > 0f) {
             renderer.render(highlights.view.view)
             buffers.bloom.generateMipmaps(engine)
+            renderer.render(glow.view.view)
         }
         renderer.render(composite.view.view)
     }
@@ -82,6 +93,7 @@ internal class PostProcessor(private val engine: Engine, highlightsMaterial: Mat
 
     fun destroy() {
         highlights.destroy()
+        glow.destroy()
         composite.destroy()
         release()
         engine.destroyTexture(neutralLut)
@@ -100,6 +112,15 @@ private class FrameBuffers(engine: Engine, width: Int, height: Int) {
         Texture.InternalFormat.RGBA16F,
         Texture.Usage.COLOR_ATTACHMENT or Texture.Usage.GEN_MIPMAPPABLE or Texture.Usage.BLIT_SRC or Texture.Usage.BLIT_DST,
     )
+    val glow = attachment(
+        engine,
+        bloomWidth,
+        bloomHeight,
+        1,
+        Texture.InternalFormat.R11F_G11F_B10F,
+        Texture.Usage.COLOR_ATTACHMENT,
+    )
+    val glowTarget: RenderTarget = RenderTarget.Builder().texture(RenderTarget.AttachmentPoint.COLOR, glow).build(engine)
     val sceneTarget: RenderTarget
     val bloomTarget: RenderTarget = RenderTarget.Builder().texture(RenderTarget.AttachmentPoint.COLOR, bloom).build(engine)
 
@@ -123,7 +144,8 @@ private class FrameBuffers(engine: Engine, width: Int, height: Int) {
     fun destroy(engine: Engine) {
         engine.destroyRenderTarget(sceneTarget)
         engine.destroyRenderTarget(bloomTarget)
-        listOf(color, depth, bloom).forEach(engine::destroyTexture)
+        engine.destroyRenderTarget(glowTarget)
+        listOf(color, depth, bloom, glow).forEach(engine::destroyTexture)
     }
 
     private fun attachment(

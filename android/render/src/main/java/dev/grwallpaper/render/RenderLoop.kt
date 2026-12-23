@@ -9,8 +9,11 @@ import com.google.android.filament.android.UiHelper
 import kotlin.math.max
 
 class RenderLoop(context: Context) {
-    val renderer = GrRenderer(context)
+    private val thread = RenderThread { StageRenderer(context, it.handler) }
 
+    val renderer = GrRenderer(thread)
+
+    @Volatile
     var frameRate = 60
         set(value) {
             if (field == value) return
@@ -20,21 +23,20 @@ class RenderLoop(context: Context) {
 
     private var surface: Surface? = null
 
-    private val choreographer = Choreographer.getInstance()
     private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private var running = false
     private var released = false
-    private var lastFrameNanos = 0L
 
     private val frameCallback = object : Choreographer.FrameCallback {
+        private var lastFrameNanos = 0L
+
         override fun doFrame(frameTimeNanos: Long) {
-            if (!running) return
-            choreographer.postFrameCallbackDelayed(this, max(MILLIS_PER_SECOND / frameRate - VSYNC_MARGIN_MILLIS, 0L))
+            val stage = thread.stage ?: return
+            Choreographer.getInstance().postFrameCallbackDelayed(this, max(MILLIS_PER_SECOND / frameRate - VSYNC_MARGIN_MILLIS, 0L))
             if (frameTimeNanos - lastFrameNanos < NANOS_PER_SECOND / frameRate - FRAME_TOLERANCE_NANOS) return
-            if (!uiHelper.isReadyToRender) return
-            if (!renderer.needsFrame) return
+            if (!stage.canDraw || !stage.needsFrame) return
             lastFrameNanos = frameTimeNanos
-            renderer.render(frameTimeNanos)
+            stage.render(frameTimeNanos)
         }
     }
 
@@ -43,15 +45,16 @@ class RenderLoop(context: Context) {
             override fun onNativeWindowChanged(surface: Surface) {
                 this@RenderLoop.surface = surface
                 requestDisplayRate()
-                renderer.attachSurface(surface, uiHelper.swapChainFlags)
+                val flags = uiHelper.swapChainFlags
+                thread.post { attachSurface(surface, flags) }
             }
 
             override fun onDetachedFromSurface() {
                 surface = null
-                renderer.detachSurface()
+                thread.postAndWait { detachSurface() }
             }
 
-            override fun onResized(width: Int, height: Int) = renderer.resize(width, height)
+            override fun onResized(width: Int, height: Int) = thread.post { resize(width, height) }
         }
     }
 
@@ -62,13 +65,15 @@ class RenderLoop(context: Context) {
     fun resume() {
         if (running || released) return
         running = true
-        renderer.wake()
-        choreographer.postFrameCallback(frameCallback)
+        thread.post {
+            wake()
+            Choreographer.getInstance().postFrameCallback(frameCallback)
+        }
     }
 
     fun pause() {
         running = false
-        choreographer.removeFrameCallback(frameCallback)
+        thread.post { Choreographer.getInstance().removeFrameCallback(frameCallback) }
     }
 
     private fun requestDisplayRate() {
@@ -81,7 +86,7 @@ class RenderLoop(context: Context) {
         pause()
         released = true
         uiHelper.detach()
-        renderer.destroy()
+        thread.finish()
     }
 
     private companion object {

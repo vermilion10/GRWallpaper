@@ -61,7 +61,12 @@ class ReactionController(
     }
 
     fun tap(x: Float, y: Float) {
-        if (!active || !touchEnabled || isBusy || !renderer.touchesCharacter(x, y)) return
+        if (!active || !touchEnabled || isBusy) return
+        renderer.whenTouched(x, y, ::countTap)
+    }
+
+    private fun countTap() {
+        if (!active || isBusy) return
         taps++
         handler.removeCallbacks(finishTaps)
         handler.postDelayed(finishTaps, TAP_INTERVAL_MILLIS)

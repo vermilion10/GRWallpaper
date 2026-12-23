@@ -111,23 +111,32 @@ fragment {
         highp vec2 uv = getUV1();
         highp vec2 secondUv = uv * materialParams.secondLightmapTransform.xy + materialParams.secondLightmapTransform.zw;
         float state = materialParams.sceneState;
-        vec3 first = decodeLightmap(texture(materialParams_occlusionMap, uv));
+        vec4 first = vec4(0.0);
+        vec4 second = vec4(0.0);
+        if (state < 1.0) {
+            first = vec4(decodeLightmap(texture(materialParams_occlusionMap, uv)),
+                texture(materialParams_clearCoatRoughnessMap, uv).r);
+        }
+        if (state > 0.0) {
 #if ${LAYERS} == 4
-        vec3 second = first;
+            second.rgb = decodeLightmap(texture(materialParams_occlusionMap, uv));
 #else
-        vec3 second = decodeLightmap(texture(materialParams_clearCoatMap, secondUv));
+            second.rgb = decodeLightmap(texture(materialParams_clearCoatMap, secondUv));
 #endif
-        float firstMask = texture(materialParams_clearCoatRoughnessMap, uv).r;
-        float secondMask = texture(materialParams_clearCoatRoughnessMap, secondUv).g;
-        return vec4(mix(first, second, state), mix(firstMask, secondMask, state));
+            second.a = texture(materialParams_clearCoatRoughnessMap, secondUv).g;
+        }
+        return mix(first, second, state);
     }
 
     vec3 sampleEnvironment(vec3 direction, float roughness) {
         vec3 lookup = vec3(-direction.x, direction.y, direction.z);
         float lod = clamp(roughness * (1.7 - 0.7 * roughness) * 8.0 - materialParams.environmentLod.x, 0.0, materialParams.environmentLod.y);
-        vec4 first = textureLod(materialParams_environment0, lookup, lod);
-        vec4 second = textureLod(materialParams_environment1, lookup, lod);
-        return mix(first.rgb * first.a, second.rgb * second.a, materialParams.sceneState) * 6.0;
+        float state = materialParams.sceneState;
+        vec4 first = vec4(0.0);
+        vec4 second = vec4(0.0);
+        if (state < 1.0) first = textureLod(materialParams_environment0, lookup, lod);
+        if (state > 0.0) second = textureLod(materialParams_environment1, lookup, lod);
+        return mix(first.rgb * first.a, second.rgb * second.a, state) * 6.0;
     }
 
     vec4 applyFog(vec4 color) {

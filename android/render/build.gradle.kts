@@ -115,6 +115,7 @@ val compileMaterials = tasks.register<CompileMaterials>("compileMaterials") {
             "water" to "water.mat|BLENDING=$layeredQuiet",
             "sky" to "sky.mat",
             "highlights" to "highlights.mat",
+            "glow" to "glow.mat",
             "composite" to "composite.mat",
         ),
     )
