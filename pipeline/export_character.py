@@ -53,6 +53,8 @@ def euler_to_quaternion(x, y, z):
 
 
 class CharacterExporter(SceneExporter):
+    undrawn_layers = ()
+
     def __init__(self, env, out_dir):
         super().__init__(env, out_dir)
         self.node_by_object = {}
@@ -331,13 +333,16 @@ class CharacterExporter(SceneExporter):
             meshes.append(mesh)
         return {self.prop_materials.get(index, index) for index in used}
 
-    def is_solid(self, node, extras, allow_rim):
+    def is_solid(self, node, extras, allow_effects):
         if extras.get("active") is False or extras.get("rendererEnabled") is False or "particles" in extras:
             return False
         for primitive in self.gltf.doc["meshes"][node["mesh"]]["primitives"]:
-            material = self.gltf.doc["materials"][primitive["material"]]["extras"] if "material" in primitive else {}
+            source = self.gltf.doc["materials"][primitive["material"]] if "material" in primitive else {}
+            material = source.get("extras", {})
             glows = any(RIM_KEYWORD in keyword for keyword in material.get("keywords", []))
-            if EFFECT_SHADERS in material.get("shader", EFFECT_SHADERS) and not (allow_rim and glows):
+            textured = "baseColorTexture" in source.get("pbrMetallicRoughness", {})
+            covers = textured and material.get("floats", {}).get("_ZWrite") == 1
+            if EFFECT_SHADERS in material.get("shader", EFFECT_SHADERS) and not (allow_effects and (glows or covers)):
                 return False
         return True
 

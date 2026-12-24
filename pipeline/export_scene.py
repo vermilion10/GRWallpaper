@@ -156,7 +156,6 @@ class GltfBuilder:
 
 
 OWN_LIGHT_DIRECTION = {"uimain3dxiahuo"}
-UNDRAWN_LAYER = 0
 
 
 def sunlight(light):
@@ -165,6 +164,8 @@ def sunlight(light):
 
 
 class SceneExporter:
+    undrawn_layers = (0,)
+
     def __init__(self, env, out_dir):
         self.env = env
         self.out_dir = out_dir
@@ -767,7 +768,7 @@ class SceneExporter:
                 rigid = self.rigid_bone(data)
                 if rigid:
                     extras["rigid"] = rigid
-            if not data.m_Enabled or game_object.m_Layer == UNDRAWN_LAYER:
+            if not data.m_Enabled or game_object.m_Layer in self.undrawn_layers:
                 extras["rendererEnabled"] = False
             if mesh_pointer and data.m_CastShadows != SHADOWS_ONLY:
                 materials = [self.export_material(p) for p in data.m_Materials]

@@ -23,6 +23,7 @@ material {
     { type : float2, name : mainTiling, precision : high },
     { type : float, name : rimRange },
     { type : float, name : presence },
+    { type : float, name : onScreen },
     { type : sampler2d, name : baseColorMap }
     ]
 }
@@ -42,7 +43,9 @@ fragment {
         prepareMaterial(material);
         highp vec2 screen = getNormalizedViewportCoord().xy;
         screen.x *= getResolution().x / getResolution().y;
-        vec3 pattern = texture(materialParams_baseColorMap, screen * materialParams.mainTiling).rgb;
+        highp vec2 own = vec2(getUV0().x, 1.0 - getUV0().y) * materialParams.mainTiling;
+        highp vec2 at = materialParams.onScreen > 0.5 ? screen * materialParams.mainTiling : vec2(own.x, 1.0 - own.y);
+        vec3 pattern = texture(materialParams_baseColorMap, at).rgb;
         vec3 v = normalize(materialParams.stageEye.xyz - variable_stagePosition.xyz);
         float facing = saturate(dot(getWorldNormalVector(), v));
         float rim = saturate((1.0 - facing - materialParams.rimRange) / (1.0 - materialParams.rimRange));

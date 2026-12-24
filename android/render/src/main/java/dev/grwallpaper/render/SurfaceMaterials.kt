@@ -215,7 +215,7 @@ internal class PropSurface(private val instance: MaterialInstance, extras: Mater
 
 internal class SpectralSurface(private val instance: MaterialInstance, extras: MaterialExtras) : SurfaceMaterial {
     private val rim = extras.linearColor("_RimColor", ONE)
-    private val rimStrength = extras.alpha("_RimColor", 0f, 1f)
+    private val rimStrength = if (extras.keywords.any { "_RIM" in it }) extras.alpha("_RimColor", 0f, 1f) else 0f
 
     val materialName: String get() = instance.name
 
@@ -226,6 +226,7 @@ internal class SpectralSurface(private val instance: MaterialInstance, extras: M
         val (scaleX, scaleY) = extras.transform("_MainTex").toList()
         instance.setParameter("mainTiling", scaleX, scaleY)
         instance.setParameter("rimRange", extras.float("_RimRange", 0.5f))
+        instance.setParameter("onScreen", if ("_MAINTEX_SCREEN_UV" in extras.keywords) 1f else 0f)
         fade(1f, 1f)
     }
 
