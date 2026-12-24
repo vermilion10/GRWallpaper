@@ -7,6 +7,7 @@ import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
 import com.google.android.filament.Fence
 import com.google.android.filament.Material
+import com.google.android.filament.Renderer
 import com.google.android.filament.SwapChain
 import com.google.android.filament.Texture
 import com.google.android.filament.gltfio.AssetLoader
@@ -31,7 +32,9 @@ internal class StageRenderer(
     backend: Engine.Backend = Engine.Backend.OPENGL,
 ) {
     private val engine = Engine.Builder().backend(backend).build()
-    private val renderer = engine.createRenderer()
+    private val renderer = engine.createRenderer().apply {
+        clearOptions = Renderer.ClearOptions().apply { clear = true }
+    }
     private val sceneLayer = RenderLayer(engine)
     private val waterMirror = WaterMirror(engine, sceneLayer.scene)
     private val stageCamera = StageCamera()
