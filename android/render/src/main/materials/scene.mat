@@ -87,6 +87,28 @@ vertex {
 }
 
 fragment {
+    vec4 sampleSlanted(sampler2D map, highp vec2 uv) {
+        highp vec2 across = dFdx(uv);
+        highp vec2 down = dFdy(uv);
+        highp vec2 size = vec2(textureSize(map, 0));
+        highp float acrossLength = length(across * size);
+        highp float downLength = length(down * size);
+        bool wide = acrossLength > downLength;
+        highp vec2 longAxis = wide ? across : down;
+        highp vec2 shortAxis = wide ? down : across;
+        highp float longest = max(acrossLength, downLength);
+        float slant = min(longest / max(min(acrossLength, downLength), 1.0), 4.0);
+        if (slant < 1.25) return texture(map, uv);
+        float taps = ceil(slant);
+        highp vec2 stride = longAxis / taps;
+        highp vec2 at = uv - stride * (taps - 1.0) * 0.5;
+        vec4 sum = vec4(0.0);
+        for (float tap = 0.0; tap < taps; tap += 1.0) {
+            sum += textureGrad(map, at + stride * tap, longAxis / slant, shortAxis);
+        }
+        return sum / taps;
+    }
+
 #if ${LAYERS} > 0
     highp vec2 layerUv(float tiling) {
         highp vec2 at = vec2(getUV0().x, 1.0 - getUV0().y) * tiling;
@@ -98,20 +120,20 @@ fragment {
     }
 
     vec4 blendLayers(vec4 weights) {
-        vec4 first = texture(materialParams_baseColorMap, layerUv(materialParams.layerTiling.x));
-        vec4 second = texture(materialParams_emissiveMap, layerUv(materialParams.layerTiling.y));
+        vec4 first = sampleSlanted(materialParams_baseColorMap, layerUv(materialParams.layerTiling.x));
+        vec4 second = sampleSlanted(materialParams_emissiveMap, layerUv(materialParams.layerTiling.y));
 #if ${LAYERS} == 2
         return first * weights.r + second * (1.0 - weights.r) * materialParams.tint;
 #else
-        vec4 third = toLinear(texture(materialParams_normalMap, layerUv(materialParams.layerTiling.z)));
-        vec4 fourth = toLinear(texture(materialParams_clearCoatMap, layerUv(materialParams.layerTiling.w)));
+        vec4 third = toLinear(sampleSlanted(materialParams_normalMap, layerUv(materialParams.layerTiling.z)));
+        vec4 fourth = toLinear(sampleSlanted(materialParams_clearCoatMap, layerUv(materialParams.layerTiling.w)));
         return first * weights.r + second * weights.g + third * weights.b + fourth * weights.a * materialParams.tint;
 #endif
     }
 #endif
 
     vec3 decodeLightmap(vec4 texel) {
-        return texel.rgb * (materialParams.rgbm.x * pow(texel.a, materialParams.rgbm.y));
+        return pow(texel.rgb, vec3(2.2)) * (materialParams.rgbm.x * pow(texel.a, materialParams.rgbm.y));
     }
 
     vec4 sampleBakedLight() {
@@ -191,10 +213,10 @@ fragment {
 #if ${LAYERS} == 4
         material.normal = vec3(0.0, 0.0, 1.0);
 #elif ${LAYERS} == 2
-        material.normal = texture(materialParams_normalMap, layerUv(materialParams.layerTiling.x)).xyz * 2.0 - 1.0;
+        material.normal = sampleSlanted(materialParams_normalMap, layerUv(materialParams.layerTiling.x)).xyz * 2.0 - 1.0;
         material.normal.xy *= materialParams.normalScale;
 #else
-        material.normal = texture(materialParams_normalMap, uv).xyz * 2.0 - 1.0;
+        material.normal = sampleSlanted(materialParams_normalMap, uv).xyz * 2.0 - 1.0;
         material.normal.xy *= materialParams.normalScale;
 #endif
         prepareMaterial(material);
@@ -203,9 +225,9 @@ fragment {
         vec4 base = blendLayers(texture(materialParams_metallicRoughnessMap, getUV0()));
         vec4 mask = materialParams.layerMask;
 #else
-        vec4 base = texture(materialParams_baseColorMap, uv);
+        vec4 base = sampleSlanted(materialParams_baseColorMap, uv);
         base *= materialParams.tint.a < 0.0 ? materialParams.baseColorFactor : materialParams.tint;
-        vec4 mask = texture(materialParams_metallicRoughnessMap, uv);
+        vec4 mask = sampleSlanted(materialParams_metallicRoughnessMap, uv);
 #endif
         ${CUTOUT}
         float roughness = mask.r * materialParams.roughnessFactor;
