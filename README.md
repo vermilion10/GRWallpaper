@@ -12,6 +12,7 @@
   <img src="https://img.shields.io/badge/Android-12%2B-3F7A6C?logo=android&logoColor=white" alt="Android 12 or newer">
   <img src="https://img.shields.io/badge/Kotlin-2.3-E2603F?logo=kotlin&logoColor=white" alt="Kotlin 2.3">
   <a href="https://github.com/google/filament"><img src="https://img.shields.io/badge/Renderer-Filament-16302E" alt="Rendered with Filament"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-4B5D8C" alt="MIT License"></a>
 </p>
 
 <p align="center">
@@ -119,3 +120,9 @@ flowchart LR
 ## Disclaimer
 
 This repository contains no game content. All game assets belong to their respective owners; packs built with these tools are for personal use and must not be redistributed.
+
+## License
+
+The code is released under the [MIT License](LICENSE). It does not cover game assets or packs built from them.
+
+The app includes [Filament](https://github.com/google/filament), AndroidX, Jetpack Compose and the Kotlin libraries, all under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
