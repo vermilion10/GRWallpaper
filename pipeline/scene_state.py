@@ -28,13 +28,13 @@ def rgba(color):
     return [round(color[k], 6) for k in "rgba"]
 
 
-def light_direction(info, reference):
-    zenith = math.radians(90.0 * info["XGlobalLightDirVertical"])
-    azimuth = math.radians(360.0 * info["XGlobalLightDirHorizontal"]) + reference
+def light_direction(info):
+    elevation = math.radians(90.0 * info["XGlobalLightDirVertical"])
+    azimuth = math.radians(360.0 * info["XGlobalLightDirHorizontal"])
     return [
-        -math.sin(zenith) * math.cos(azimuth),
-        math.cos(zenith),
-        math.sin(zenith) * math.sin(azimuth),
+        -math.cos(elevation) * math.cos(azimuth),
+        math.sin(elevation),
+        -math.cos(elevation) * math.sin(azimuth),
     ]
 
 
@@ -68,11 +68,11 @@ def snow(info):
     }
 
 
-def lighting(info, azimuth_reference):
+def lighting(info):
     pitch = math.radians(info["XGlobalXCharacterLightDir"])
     yaw = math.radians(info["XGlobalCharacterLightDir"])
     return {
-        "direction": light_direction(info, azimuth_reference),
+        "direction": light_direction(info),
         "color": rgba(info["XGlobalLightColor"]),
         "intensity": info["XGlobalLightIntensity"],
         "ambientColor": rgba(info["XGlobalAmbientColor"]),
@@ -124,14 +124,6 @@ def sky(params):
         "contrast": params["Contrast"],
         "bloom": params["SkyboxBloom"],
     }
-
-
-def azimuth_reference(info, light_forward):
-    if light_forward is None:
-        return 0.0
-    toward_x, toward_z = -light_forward[0], -light_forward[2]
-    actual = math.atan2(toward_z, -toward_x)
-    return actual - math.radians(360.0 * info["XGlobalLightDirHorizontal"])
 
 
 def image_data(texture):

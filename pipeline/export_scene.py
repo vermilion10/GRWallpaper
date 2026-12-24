@@ -156,6 +156,7 @@ class GltfBuilder:
 
 
 OWN_LIGHT_DIRECTION = {"uimain3dxiahuo"}
+UNDRAWN_LAYER = 0
 
 
 def sunlight(light):
@@ -597,20 +598,6 @@ class SceneExporter:
         self.gltf.doc["meshes"].append({"name": name, "primitives": [primitive]})
         return len(self.gltf.doc["meshes"]) - 1
 
-    def main_light(self, reader):
-        game_object = reader.read()
-        transform = None
-        for component in self.components(game_object):
-            if component.type.name == "Light" and int(component.read().m_Type) == 1:
-                return self.node_forward(game_object)
-            if component.type.name == "Transform":
-                transform = component.read()
-        for child in transform.m_Children if transform else []:
-            forward = self.main_light(child.deref().read().m_GameObject.deref())
-            if forward is not None:
-                return forward
-        return None
-
     def node_forward(self, game_object):
         rotation = np.eye(3)
         transform = next(c.read() for c in self.components(game_object) if c.type.name == "Transform")
@@ -656,7 +643,6 @@ class SceneExporter:
         if settings is None:
             return []
         wrapped = settings.read_typetree(wrap=True, check_read=False)
-        light = self.main_light(root)
         sources = []
         for pointer in getattr(wrapped, "CustomGISOLists", None) or []:
             source = pointer.deref()
@@ -667,19 +653,18 @@ class SceneExporter:
                 raw["SkyParams"] = atmosphere.read_typetree(check_read=False)["SkyParams"]
                 wrapped.SkyParams = atmosphere.read_typetree(wrap=True, check_read=False).SkyParams
             sources.append((raw, wrapped))
-        reference = scene_state.azimuth_reference(sources[0][0]["Info"], light)
         main = wrapped.Info.MainLight
         if root.read().m_Name.lower() in OWN_LIGHT_DIRECTION:
-            reference, main = 0.0, None
+            main = None
         direction = self.toward_light(main.deref().read()) if main else None
-        return [self.export_state(index, raw, data, reference, direction) for index, (raw, data) in enumerate(sources)]
+        return [self.export_state(index, raw, data, direction) for index, (raw, data) in enumerate(sources)]
 
     def toward_light(self, light):
         forward = self.node_forward(light.m_GameObject.deref().read())
         return [-component for component in forward]
 
-    def export_state(self, index, raw, data, reference, direction):
-        state = scene_state.lighting(raw["Info"], reference)
+    def export_state(self, index, raw, data, direction):
+        state = scene_state.lighting(raw["Info"])
         if direction:
             state["direction"] = direction
         if data.Info.MainLight:
@@ -782,7 +767,7 @@ class SceneExporter:
                 rigid = self.rigid_bone(data)
                 if rigid:
                     extras["rigid"] = rigid
-            if not data.m_Enabled:
+            if not data.m_Enabled or game_object.m_Layer == UNDRAWN_LAYER:
                 extras["rendererEnabled"] = False
             if mesh_pointer and data.m_CastShadows != SHADOWS_ONLY:
                 materials = [self.export_material(p) for p in data.m_Materials]
