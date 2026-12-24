@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    env:
+      CERTIFICATE_SHA256: df66a51b67d9ed64c8010004d7fa8d90e48fbc1673c6b1fe9708b5e2473d6b84
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Check that the tag matches the app version
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match versionName $version"
+            exit 1
+          fi
+      - name: Test and lint
+        run: ./gradlew testDebugUnitTest :app:lintDebug --continue --console=plain
+      - name: Build the signed APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::The KEYSTORE_BASE64 and KEYSTORE_PASSWORD secrets are not set"
+            exit 1
+          fi
+          umask 077
+          trap 'rm -f keystore.properties "$RUNNER_TEMP/release.jks"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 -di > "$RUNNER_TEMP/release.jks"
+          printf 'storeFile=%s\nkeyAlias=grwallpaper\nstorePassword=%s\n' "$RUNNER_TEMP/release.jks" "$KEYSTORE_PASSWORD" > keystore.properties
+          ./gradlew :app:assembleRelease --no-daemon --console=plain
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/GRWallpaper-${GITHUB_REF_NAME#v}.apk"
+      - name: Check the signature
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs "$RUNNER_TEMP/GRWallpaper-${GITHUB_REF_NAME#v}.apk" | tee certificate.txt
+          grep -q "certificate SHA-256 digest: $CERTIFICATE_SHA256" certificate.txt
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/GRWallpaper-${GITHUB_REF_NAME#v}.apk" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "GRWallpaper ${GITHUB_REF_NAME#v}" --generate-notes
