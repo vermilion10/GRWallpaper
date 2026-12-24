@@ -51,7 +51,7 @@ You need a device with Android 12 (API 31) or newer and OpenGL ES 3.0, and a com
    ./gradlew :app:assembleRelease
    ```
 
-2. Install it on a connected device. The release build is signed with the local debug key, so it installs directly.
+2. Install it on a connected device. The release build is signed with the local debug key, or with your own key if `android/keystore.properties` sets `storeFile`, `keyAlias` and `storePassword`.
 
    ```bash
    adb install app/build/outputs/apk/release/app-release.apk
