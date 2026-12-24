@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/vermilion10/GRWallpaper/releases/latest"><img src="https://img.shields.io/github/v/release/vermilion10/GRWallpaper?color=2F6F8F" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Android-12%2B-3F7A6C?logo=android&logoColor=white" alt="Android 12 or newer">
   <img src="https://img.shields.io/badge/Kotlin-2.3-E2603F?logo=kotlin&logoColor=white" alt="Kotlin 2.3">
   <a href="https://github.com/google/filament"><img src="https://img.shields.io/badge/Renderer-Filament-16302E" alt="Rendered with Filament"></a>
@@ -40,24 +41,22 @@
 
 ## Installation
 
-There is no prebuilt download, so you build the app and the packs yourself.
+You need a device with Android 12 (API 31) or newer and OpenGL ES 3.0.
 
-You need a device with Android 12 (API 31) or newer and OpenGL ES 3.0, and a computer with JDK 21 and the Android SDK (platform 37).
+1. Download the APK from the [latest release](https://github.com/vermilion10/GRWallpaper/releases/latest) and open it on your device. Android may ask you to allow installs from your browser or file manager.
+2. Build at least one scene pack and one character pack on a computer by following [Building asset packs](docs/building-packs.md). The app has nothing to show without them, and packs are not available for download.
 
-1. Build the app. Shaders are compiled during the build with a `matc` compiler that Gradle downloads.
+### Building the app
 
-   ```bash
-   cd android
-   ./gradlew :app:assembleRelease
-   ```
+You need JDK 21 and the Android SDK (platform 37). Shaders are compiled during the build with a `matc` compiler that Gradle downloads.
 
-2. Install it on a connected device. The release build is signed with the local debug key, or with your own key if `android/keystore.properties` sets `storeFile`, `keyAlias` and `storePassword`.
+```bash
+cd android
+./gradlew :app:assembleRelease
+adb install app/build/outputs/apk/release/app-release.apk
+```
 
-   ```bash
-   adb install app/build/outputs/apk/release/app-release.apk
-   ```
-
-3. Build at least one scene pack and one character pack by following [Building asset packs](docs/building-packs.md).
+The APK is signed with the local debug key, or with your own key if `android/keystore.properties` sets `storeFile`, `keyAlias` and `storePassword`. Android does not install it over a copy signed with a different key, so uninstall the released app first.
 
 Debug builds (`:app:assembleDebug`) also work but use noticeably more CPU.
 
