@@ -31,6 +31,7 @@ material {
     { type : float3, name : bloomTint },
     { type : float2, name : occlusionAndBloom },
     { type : float, name : cutoff },
+    { type : float2, name : simplified },
     { type : float4, name : layerTiling, precision : high },
     { type : float4, name : layerMask },
     { type : float, name : glowWrite },
@@ -88,6 +89,7 @@ vertex {
 
 fragment {
     vec4 sampleSlanted(sampler2D map, highp vec2 uv) {
+        if (materialParams.simplified.x > 0.5) return texture(map, uv);
         highp vec2 across = dFdx(uv);
         highp vec2 down = dFdy(uv);
         highp vec2 size = vec2(textureSize(map, 0));
@@ -210,14 +212,23 @@ fragment {
 
     void material(inout MaterialInputs material) {
         highp vec2 uv = (materialParams.baseColorUvMatrix * vec3(getUV0(), 1.0)).xy;
+#if ${LAYERS} == 0
+        vec4 base = sampleSlanted(materialParams_baseColorMap, uv);
+        base *= materialParams.tint.a < 0.0 ? materialParams.baseColorFactor : materialParams.tint;
+        ${CUTOUT}
+#endif
 #if ${LAYERS} == 4
         material.normal = vec3(0.0, 0.0, 1.0);
 #elif ${LAYERS} == 2
         material.normal = sampleSlanted(materialParams_normalMap, layerUv(materialParams.layerTiling.x)).xyz * 2.0 - 1.0;
         material.normal.xy *= materialParams.normalScale;
 #else
-        material.normal = sampleSlanted(materialParams_normalMap, uv).xyz * 2.0 - 1.0;
-        material.normal.xy *= materialParams.normalScale;
+        if (materialParams.simplified.y > 0.5) {
+            material.normal = vec3(0.0, 0.0, 1.0);
+        } else {
+            material.normal = sampleSlanted(materialParams_normalMap, uv).xyz * 2.0 - 1.0;
+            material.normal.xy *= materialParams.normalScale;
+        }
 #endif
         prepareMaterial(material);
 
@@ -225,11 +236,8 @@ fragment {
         vec4 base = blendLayers(texture(materialParams_metallicRoughnessMap, getUV0()));
         vec4 mask = materialParams.layerMask;
 #else
-        vec4 base = sampleSlanted(materialParams_baseColorMap, uv);
-        base *= materialParams.tint.a < 0.0 ? materialParams.baseColorFactor : materialParams.tint;
         vec4 mask = sampleSlanted(materialParams_metallicRoughnessMap, uv);
 #endif
-        ${CUTOUT}
         float roughness = mask.r * materialParams.roughnessFactor;
         float metallic = mask.g * materialParams.metallicFactor;
         float occlusion = 1.0 + materialParams.occlusionAndBloom.x * (mask.b - 1.0);
@@ -269,7 +277,9 @@ fragment {
         } else {
             color += reflectance * highlight * materialParams.lightColor * nol;
         }
-        color += reflectance * sampleEnvironment(reflect(-v, n), roughness) * materialParams.reflectionTint * occlusion;
+        if (materialParams.simplified.y < 0.5) {
+            color += reflectance * sampleEnvironment(reflect(-v, n), roughness) * materialParams.reflectionTint * occlusion;
+        }
         if (materialParams.plain > 0.5) color = base.rgb * (indirect + materialParams.lightColor * nol);
         if (materialParams.snow.x > 0.0) color = coverWithSnow(color, n, v, 1.0 - saturate(max(roughness, 1.0 - occlusion)));
         if (materialParams.floorMirror.x > 0.0) {

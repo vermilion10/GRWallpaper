@@ -83,11 +83,12 @@ internal class StageRenderer(
             wake()
         }
 
-    var smoothEdges = true
+    var simplified = false
         set(value) {
             if (field == value) return
             field = value
             if (width > 0) resizeTargets()
+            updateLook()
             wake()
         }
 
@@ -370,7 +371,7 @@ internal class StageRenderer(
     }
 
     private fun updateLook() {
-        val look = SceneLook.of(sceneModel?.manifest, stateBlend.value)
+        val look = SceneLook.of(sceneModel?.manifest, stateBlend.value, simplified)
         sceneModel?.apply(look)
         sceneModel?.turn(stateBlend)
         waterMirror.invalidate()
@@ -419,7 +420,7 @@ internal class StageRenderer(
         val scaledWidth = max((width * resolutionScale).roundToInt(), 1)
         val scaledHeight = max((height * resolutionScale).roundToInt(), 1)
         sceneLayer.view.renderTarget = null
-        postProcessor.resize(scaledWidth, scaledHeight, width, height, smoothEdges)
+        postProcessor.resize(scaledWidth, scaledHeight, width, height, !simplified)
         sceneLayer.resize(scaledWidth, scaledHeight, postProcessor.target)
     }
 

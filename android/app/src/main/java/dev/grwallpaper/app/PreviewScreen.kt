@@ -146,7 +146,7 @@ fun PreviewScreen() {
 
     LaunchedEffect(settings.detail) {
         renderer.resolutionScale = Detail.scaleOf(settings.detail)
-        renderer.smoothEdges = Detail.smoothsEdges(settings.detail)
+        renderer.simplified = Detail.isSimplified(settings.detail)
     }
 
     LaunchedEffect(settings.music, settings.musicVolume) { music.configure(settings) }

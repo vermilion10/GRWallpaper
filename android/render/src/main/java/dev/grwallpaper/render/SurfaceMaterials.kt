@@ -27,6 +27,7 @@ internal class SceneSurface(
 ) : MirroringSurface {
     override val mirrorPlane = extras.floorPlane
     private val foggy = "XFOG_DISABLED" !in extras.keywords
+    private val isCutout = "_ALPHATEST_ON" in extras.keywords
     private val emissionFlow = extras.transform("_EmissionTex")
     private val emissionSpeed = extras.vector("_EmissionFlowSpeed", FloatArray(2))
     private var windPhase = 0f
@@ -56,6 +57,7 @@ internal class SceneSurface(
 
     override fun apply(look: SceneLook) {
         instance.setParameter("sceneState", look.lightmapBlend)
+        instance.setParameter("simplified", if (look.simplified) 1f else 0f, if (look.simplified && isCutout) 1f else 0f)
         instance.setVector("lightDirection", look.lightDirection)
         instance.setVector("lightColor", look.lightColor)
         instance.setVector("ambient", look.ambient, look.ambientBlend)

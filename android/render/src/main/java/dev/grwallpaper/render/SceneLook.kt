@@ -9,6 +9,7 @@ internal class SceneLook(
     private val second: PackStateSettings,
     val blend: Float,
     val lightmapBlend: Float = blend,
+    val simplified: Boolean = false,
 ) {
     val lightDirection = direction { it.direction }
     val lightColor = color(first.intensity, second.intensity) { it.color }
@@ -88,11 +89,11 @@ internal class SceneLook(
     private fun inverse(value: Float) = if (value == 0f) 0f else 1f / value
 
     companion object {
-        fun of(manifest: PackManifest?, blend: Float): SceneLook {
+        fun of(manifest: PackManifest?, blend: Float, simplified: Boolean): SceneLook {
             val states = manifest?.states.orEmpty().map { it.settings }
             val first = states.firstOrNull() ?: PackStateSettings()
             val lightmapBlend = if ((manifest?.lightmaps?.count ?: 0) > 1) blend else 0f
-            return SceneLook(first, states.getOrNull(1) ?: first, blend, lightmapBlend)
+            return SceneLook(first, states.getOrNull(1) ?: first, blend, lightmapBlend, simplified)
         }
     }
 }

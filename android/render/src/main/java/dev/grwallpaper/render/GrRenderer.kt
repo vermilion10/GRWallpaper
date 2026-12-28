@@ -16,11 +16,11 @@ class GrRenderer internal constructor(private val thread: RenderThread) {
             thread.post { resolutionScale = value }
         }
 
-    var smoothEdges = true
+    var simplified = false
         set(value) {
             if (field == value) return
             field = value
-            thread.post { smoothEdges = value }
+            thread.post { simplified = value }
         }
 
     var still = false

@@ -54,7 +54,7 @@ object Detail {
         else -> "Sharp"
     }
 
-    fun smoothsEdges(level: Int) = level != LOWEST
+    fun isSimplified(level: Int) = level == LOWEST
 }
 
 data class PackSelection(val sceneId: String? = null, val characterId: String? = null, val revision: Int = 0) {

@@ -55,7 +55,7 @@ Speed depends mostly on the graphics chip and on the packs you choose, so a devi
 | Device | Small scene, simple assistant | Most detailed scene and assistant |
 |---|---|---|
 | Galaxy A22 5G (Mali-G57 MC2, 6 GB) | 30 fps on **Light** | About 23 fps on **Light** |
-| Redmi Note 8 (Adreno 610, 4 GB) | 30 fps on **Lowest**, 20 to 28 fps on **Light** | About 2 fps on **Light**, not usable |
+| Redmi Note 8 (Adreno 610, 4 GB) | 30 fps on **Lowest**, 20 to 28 fps on **Light** | About 13 fps on **Lowest**, 2 to 6 fps on **Light** |
 
 A small scene uses about 0.3 GB of memory, and the most detailed combination about 1 GB. If the wallpaper stutters or the device gets warm, choose a lower detail level or a simpler scene. The preview suggests this by itself when it runs slowly.
 
@@ -104,7 +104,7 @@ Tap **Library** to choose the scene and assistant, remove packs and change setti
 | Device motion | Moves the view and switches scene states as you tilt the device. When off, the motion sensors are not used |
 | Voice lines | Plays a voice line with each reaction, at the media volume |
 | Music | Plays the scene's own track and continues where it left off. Off by default. Stays quiet while another app plays audio and on the lock screen |
-| Detail | **Lowest**, **Light**, **Balanced** (default) or **Sharp**. Lower levels draw fewer pixels and keep the device cooler. Lowest also turns off edge smoothing, for older devices |
+| Detail | **Lowest**, **Light**, **Balanced** (default) or **Sharp**. Lower levels draw fewer pixels and keep the device cooler. Lowest also turns off edge smoothing and simplifies leaves and textures, for older devices |
 | Frame rate | 30 or 60 fps. Battery Saver limits the wallpaper to 30 fps |
 | Breeze | Stirs hair and clothes while the assistant stands still |
 | Check automatically | Asks GitHub for a new version when you open the app. This is the only time the app goes online by itself |
