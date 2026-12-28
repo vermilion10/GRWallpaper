@@ -93,6 +93,7 @@ class CharacterExporter(SceneExporter):
         self.wearing = False
         self.turning = []
         self.lamp = None
+        self.weapons = {}
         self.skipped_bindings = 0
 
     def export_node(self, game_object_reader):
@@ -471,6 +472,62 @@ class CharacterExporter(SceneExporter):
             meshes.append({"primitives": copied})
         return {"animation": BRACELET, "first": first, "last": len(nodes) - 1, "materials": worn}
 
+    def attach_weapon(self, held):
+        nodes, meshes, materials = (self.gltf.doc[key] for key in ("nodes", "meshes", "materials"))
+        target, source = held.split("=", 1)
+        clip_name, case = target.split("@", 1)
+        needle, controller, pose = (source.split("|") + ["", ""])[:3]
+        if (case, needle) not in self.weapons:
+            _, prefab = self.find_prefab(needle)
+            parent = next((i for i, node in enumerate(nodes) if node["name"] == case), None)
+            if parent is None:
+                raise SystemExit(f"No node named {case}")
+            first_node = len(nodes)
+            top = self.export_node(prefab)
+            nodes[parent].setdefault("children", []).append(top)
+            shown = set(self.active_nodes(top))
+            used = {}
+            for index in self.subtree(top):
+                node = nodes[index]
+                extras = node.pop("extras", {})
+                if "mesh" not in node:
+                    continue
+                if index not in shown or not self.is_solid(node, extras, False):
+                    node.pop("mesh")
+                    continue
+                copied = copy.deepcopy(meshes[node["mesh"]])
+                for primitive in copied["primitives"]:
+                    source = primitive["material"]
+                    if source not in used:
+                        used[source] = len(materials)
+                        name = f"{materials[source]['name']}Weapon{len(self.weapons)}"
+                        materials.append({**copy.deepcopy(materials[source]), "name": name})
+                    primitive["material"] = used[source]
+                node["mesh"] = len(meshes)
+                meshes.append(copied)
+            self.pending_skins = [(i, r) for i, r in self.pending_skins if i < first_node or "mesh" in nodes[i]]
+            self.weapons[case, needle] = (top, sorted(used.values()))
+        top, used = self.weapons[case, needle]
+        return {"animation": clip_name, "top": top, "materials": used, "controller": controller, "pose": pose}
+
+    def pose_weapon(self, weapon, frame_rate):
+        if weapon["pose"]:
+            animation = next(a for a in self.gltf.doc["animations"] if a["name"] == weapon["animation"])
+            clip = next((c for c in self.controller_clips(weapon["controller"]) if c.m_Name.lower() == weapon["pose"].lower()), None)
+            if clip:
+                self.sample_clip(clip, self.path_hashes(weapon["top"]), frame_rate, animation)
+        names = [self.gltf.doc["materials"][index]["name"] for index in weapon["materials"]]
+        return {"animation": weapon["animation"], "materials": names, "fade": []}
+
+    def controller_clips(self, needle):
+        for obj in self.env.objects:
+            if obj.type.name != "AssetBundle":
+                continue
+            for path, info in obj.read().m_Container:
+                if path.lower() == needle:
+                    return [pointer.deref().read() for pointer in info.asset.deref().read().m_AnimationClips]
+        return []
+
     def active_nodes(self, index):
         node = self.gltf.doc["nodes"][index]
         if node.get("extras", {}).get("active") is False:
@@ -595,7 +652,7 @@ class CharacterExporter(SceneExporter):
         kept = [i for i in range(len(keys)) if i in (0, len(keys) - 1) or changing[i - 1] or changing[i]]
         return keys[kept].tolist()
 
-    def run_character(self, needle, name, clip_patterns, frame_rate, effects=(), skipped=(), bracelet=None):
+    def run_character(self, needle, name, clip_patterns, frame_rate, effects=(), skipped=(), bracelet=None, weapons=()):
         prefab_path, root = self.find_prefab(needle)
         root_index = self.export_node(root)
         attached = []
@@ -605,12 +662,15 @@ class CharacterExporter(SceneExporter):
             attached.append(self.attach_effect(root_index, clip_name, case, needle))
             attached[-1]["last"] = len(self.gltf.doc["nodes"]) - 1
         worn = self.attach_bracelet(root_index, *bracelet.split("=", 1)) if bracelet else None
+        clips = self.find_clips(clip_patterns, skipped)
+        playable = {path.lower().rsplit("/", 1)[-1].removesuffix(".anim") for path, _ in clips}
+        wielded = [self.attach_weapon(weapon) for weapon in weapons if weapon.split("@", 1)[0].lower() in playable]
         self.gltf.doc["scenes"][0]["nodes"] = [root_index]
         self.build_skins(root_index)
         nodes_by_hash = self.path_hashes(root_index)
 
         exported = []
-        for path, reader in self.find_clips(clip_patterns, skipped):
+        for _, reader in clips:
             clip = reader.read()
             if self.export_clip(clip, nodes_by_hash, frame_rate):
                 exported.append(clip.m_Name)
@@ -618,6 +678,7 @@ class CharacterExporter(SceneExporter):
             raise SystemExit(f"No animation in the bundles matches {' or '.join(clip_patterns) or 'an empty --clips'}. The game may keep them in a shared bundle that is not decrypted yet; coatings.py finds it")
         shown = [e for e in attached if (e["materials"] or e["emits"]) and e["animation"] in exported]
         props = [prop for prop in [self.animate_effect(effect, frame_rate) for effect in shown] if prop["materials"]]
+        props += [self.pose_weapon(weapon, frame_rate) for weapon in wielded if weapon["materials"]]
         if worn and worn["materials"]:
             self.gltf.doc["animations"].append({"name": BRACELET, "samplers": [], "channels": []})
             props.append({**self.animate_effect(worn, frame_rate), **({"light": self.lamp} if self.lamp else {})})
@@ -656,6 +717,12 @@ def main():
         help="Object shown during one clip, or always without a clip, as [<clip>][@<node>]=<prefab path substring>",
     )
     parser.add_argument("--bracelet", help="Bracelet worn all the time, as <node>=<prefab path substring>")
+    parser.add_argument(
+        "--weapon",
+        action="append",
+        default=[],
+        help="Weapon held during one clip, as <clip>@<node>=<prefab path>[|<controller path>|<pose>]. Repeatable",
+    )
     parser.add_argument("--effects-from", type=pathlib.Path, action="append", default=[], help="Directories of decrypted bundles that hold the effects")
     parser.add_argument("--skip-clips", action="append", default=[], help="Substring of clip names to leave out")
     parser.add_argument("--fps", type=float, default=30.0)
@@ -669,7 +736,7 @@ def main():
     env = UnityPy.load(*files)
     exporter = CharacterExporter(env, args.output)
     clips = [c.lower() for c in args.clips]
-    summary = exporter.run_character(args.prefab.lower(), args.name, clips, args.fps, args.effect, args.skip_clips, args.bracelet)
+    summary = exporter.run_character(args.prefab.lower(), args.name, clips, args.fps, args.effect, args.skip_clips, args.bracelet, args.weapon)
     print(json.dumps(summary, indent=2))
 
 

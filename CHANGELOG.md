@@ -8,6 +8,7 @@ Update the app first, then rebuild your character packs. The changes marked with
 - Bracelets glow as brightly as they should
 - The glow around thin bright edges no longer flickers
 - Bracelets that carry a light shine on the arm that wears them *
+- Weapons now appear in the animations that use them, such as drawing and sheathing a sword. Run `prepare.py` again before rebuilding, because it now reads the weapon tables too *
 
 ## 0.3.1
 

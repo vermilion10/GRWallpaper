@@ -13,17 +13,21 @@ from game import DEFAULT_FOLDER, INDEX, NAMES, SETTINGS, TABLES, run
 TABLE_BUNDLES = (
     "client/character",
     "client/config",
+    "client/equip",
     "client/scenemodel",
     "client/signboard",
     "client/switchablescene",
     "client/ui",
+    "client/weaponfashion",
     "share/audio",
     "share/character",
     "share/condition",
+    "share/equip",
     "share/fashion",
     "share/fight/npc",
     "share/musicplayer",
     "share/photomode",
+    "share/weaponfashion",
 )
 
 
