@@ -15,6 +15,7 @@ from UnityPy.helpers.MeshHelper import MeshHandler
 
 import effects
 import scene_state
+import shapes
 from motion import scene_motions
 from timeline import StateTimelines
 
@@ -32,7 +33,6 @@ SAMPLER_WRAPS = [(REPEAT, REPEAT), (CLAMP_TO_EDGE, CLAMP_TO_EDGE)]
 SAMPLER_WRAPS += [(s, t) for s in WRAP_MODES.values() for t in WRAP_MODES.values() if (s, t) not in SAMPLER_WRAPS]
 
 SRGB = 1
-BUILTIN_QUAD = 10210
 
 SHADOWS_ONLY = 3
 SCRIPT_EXTRAS = {
@@ -354,27 +354,28 @@ class SceneExporter:
         self.material_cache[key] = index
         return index
 
-    def add_quad(self, material_indices):
-        corners = np.array([[0.5, -0.5, 0], [-0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0]], dtype=np.float32)
-        uv = np.array([[0, 1], [1, 1], [0, 0], [1, 0]], dtype=np.float32)
-        normals = np.tile(np.array([0, 0, -1], dtype=np.float32), (4, 1))
-        indices = np.array([0, 1, 3, 3, 2, 0], dtype=np.uint32)
+    def add_shape(self, shape, material_indices):
+        positions, normals, uv, triangles = shape
+        flip = np.array([-1, 1, 1], dtype=np.float32)
+        uv = np.stack([uv[:, 0], 1.0 - uv[:, 1]], axis=1).astype(np.float32)
+        indices = triangles[:, [0, 2, 1]].reshape(-1).astype(np.uint32)
         primitive = {
             "attributes": {
-                "POSITION": self.gltf.add_accessor(corners, "VEC3", ARRAY_BUFFER, with_bounds=True),
-                "NORMAL": self.gltf.add_accessor(normals, "VEC3", ARRAY_BUFFER),
+                "POSITION": self.gltf.add_accessor(positions.astype(np.float32) * flip, "VEC3", ARRAY_BUFFER, with_bounds=True),
+                "NORMAL": self.gltf.add_accessor(normals.astype(np.float32) * flip, "VEC3", ARRAY_BUFFER),
                 "TEXCOORD_0": self.gltf.add_accessor(uv, "VEC2", ARRAY_BUFFER),
             },
             "indices": self.gltf.add_accessor(indices, "SCALAR", ELEMENT_ARRAY_BUFFER),
         }
         if material_indices and material_indices[0] is not None:
             primitive["material"] = material_indices[0]
-        self.gltf.doc["meshes"].append({"name": "Quad", "primitives": [primitive]})
+        self.gltf.doc["meshes"].append({"name": "Shape", "primitives": [primitive]})
         return len(self.gltf.doc["meshes"]) - 1
 
     def export_mesh(self, pointer, material_indices):
-        if pointer.m_PathID == BUILTIN_QUAD:
-            return self.add_quad(material_indices)
+        shape = shapes.built_in(pointer)
+        if shape is not None:
+            return self.add_shape(shape, material_indices)
         reader = pointer.deref()
         key = (key_of(reader), tuple(material_indices))
         if key in self.mesh_cache:

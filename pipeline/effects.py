@@ -3,6 +3,8 @@ import math
 import numpy as np
 from UnityPy.helpers.MeshHelper import MeshHandler
 
+import shapes
+
 SAMPLES = 12
 FINE_SAMPLES = 48
 STEPS_PER_SAMPLE = 40
@@ -141,6 +143,10 @@ def vector(source):
 
 
 def read_mesh(pointer):
+    shape = shapes.built_in(pointer)
+    if shape is not None:
+        positions, _, uv, triangles = shape
+        return positions, uv, np.ones((len(positions), 4)), triangles
     handler = MeshHandler(pointer.deref().read())
     handler.process()
     positions = np.asarray(handler.m_Vertices, dtype=np.float64)[:, :3]
