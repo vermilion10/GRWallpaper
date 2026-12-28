@@ -14,6 +14,8 @@ MAX_MESH_TRIANGLES = 160
 MAX_SIMPLIFIED_TRIANGLES = 1000
 FINEST_GRID = 40
 MAX_BURST_CYCLES = 20
+PAUSE_AT_END = 1
+LOOP_LIFE = 2
 QUAD_CORNERS = ((-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5))
 QUAD_TRIANGLES = ((0, 1, 2), (0, 2, 3))
 
@@ -237,9 +239,49 @@ def played_emitter(system, render, mesh_pointer, triangle_limit=MAX_MESH_TRIANGL
     result["loops"] = bool(system["looping"])
     result["delay"] = round(float(np.mean(value_range(system["startDelay"]))), 4)
     lasting = np.max(result["life"]) if result["loops"] else min(np.max(result["life"]), result["duration"])
-    alive = sum(burst["count"] for burst in result["bursts"]) + np.max(result["rate"]) * lasting
-    result["maxParticles"] = min(result["maxParticles"], math.ceil(alive) + 1)
+    if "keeps" in result:
+        lasting = np.inf if result["loops"] and np.max(result["rate"]) > 0 else result["duration"]
+    alive = sum(burst["count"] for burst in result["bursts"]) + (np.max(result["rate"]) * lasting if np.max(result["rate"]) > 0 else 0)
+    result["maxParticles"] = int(min(result["maxParticles"], np.ceil(alive) + 1))
     return result if alive > 0 else None
+
+
+def kept_life(system):
+    mode = system.get("ringBufferMode", 0)
+    if mode == LOOP_LIFE:
+        span = system["ringBufferLoopRange"]
+        return [round(span["x"], 4), round(span["y"], 4)]
+    return [1.0, 1.0] if mode == PAUSE_AT_END else None
+
+
+def lasting_piece(system, render, mesh_pointer):
+    initial, emission = system["InitialModule"], system["EmissionModule"]
+    changing = ("SizeModule", "ColorModule", "UVModule", "VelocityModule", "CustomDataModule", "NoiseModule", "ShapeModule", "ForceModule")
+    kept = kept_life(system)
+    if kept is None or system["looping"] or not mesh_pointer or shapes.built_in(mesh_pointer) is not None:
+        return None
+    if render["m_RenderMode"] != MESH_MODE or render["m_RenderAlignment"] != 2 or any(system[name]["enabled"] for name in changing):
+        return None
+    if initial["startSpeed"]["scalar"] or initial["gravityModifier"]["scalar"] or emission["rateOverTime"]["scalar"]:
+        return None
+    if sum(burst["countCurve"]["scalar"] * max(burst["cycleCount"], 1) for burst in emission["m_Bursts"]) != 1:
+        return None
+    turning = system["RotationModule"]
+    speeds = [turning[axis] if turning["separateAxes"] or axis == "curve" else None for axis in ("x", "y", "curve")]
+    speeds = [value_range(speed) if speed and turning["enabled"] else [[0.0], [0.0]] for speed in speeds]
+    sizes = [value_range(initial[name]) for name in (("startSize", "startSizeY", "startSizeZ") if initial["size3D"] else ("startSize",) * 3)]
+    if any(len(curve) != 1 for pair in (*speeds, *sizes) for curve in pair) or any(low != high for low, high in (*speeds, *sizes)):
+        return None
+    angles = [value_range(initial[name]) for name in ("startRotationX", "startRotationY", "startRotation")]
+    angles = [high[0] if low == high and (initial["rotation3D"] or axis == 2) else 0.0 for axis, (low, high) in enumerate(angles)]
+    speeds = [low[0] for low, _ in speeds]
+    paused = kept[0] == kept[1]
+    return {
+        "size": [low[0] for low, _ in sizes],
+        "angles": [angle + speed * initial["startLifetime"]["scalar"] if paused else angle for angle, speed in zip(angles, speeds)],
+        "speeds": None if paused or not any(speeds) else [speed * system["simulationSpeed"] for speed in speeds],
+        "color": middle(color_range(initial["startColor"], color_reader(render))).tolist(),
+    }
 
 
 def emitter(system, render, mesh_pointer, triangle_limit=MAX_MESH_TRIANGLES):
@@ -269,6 +311,8 @@ def emitter(system, render, mesh_pointer, triangle_limit=MAX_MESH_TRIANGLES):
             "velocityScale": render["m_VelocityScale"],
         },
     }
+    if kept_life(system):
+        result["keeps"] = kept_life(system)
     if any(pivot(render)):
         result["render"]["pivot"] = pivot(render)
     if initial["size3D"]:

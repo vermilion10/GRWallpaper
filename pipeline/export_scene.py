@@ -580,6 +580,8 @@ class SceneExporter:
             if effects.is_static(system, render) and self.keeps_shape(material):
                 node["mesh"] = self.add_effect_mesh(name, effects.static_geometry(system, render, mesh_pointer), material)
                 return
+            if self.export_piece(system, render, mesh_pointer, material, extras):
+                return
             description = self.describe_particles(system, render, mesh_pointer)
         except Exception as error:
             print(f"particles on {name}: {error}", file=sys.stderr)
@@ -591,6 +593,9 @@ class SceneExporter:
 
     def keeps_shape(self, material):
         return True
+
+    def export_piece(self, system, render, mesh_pointer, material, extras):
+        return False
 
     def describe_particles(self, system, render, mesh_pointer):
         return effects.emitter(system, render, mesh_pointer)

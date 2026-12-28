@@ -1,6 +1,7 @@
 package dev.grwallpaper.render
 
 import com.google.android.filament.Engine
+import com.google.android.filament.Material
 import com.google.android.filament.RenderableManager
 import com.google.android.filament.Scene
 import com.google.android.filament.Texture
@@ -67,6 +68,7 @@ internal class PackModel(
         scene.addEntities(asset.renderableEntities.filter { it !in hidden }.toIntArray())
         val materials = asset.instance.materialInstances.associateBy { it.name }
         val scratch = ParticleScratch()
+        emitters.forEach { materials[it.materialName]?.setCullingMode(Material.CullingMode.NONE) }
         val (played, constant) = emitters.partition { it.animation != null }
         if (played.isNotEmpty()) clipEffects = ClipEffects(played, materials, asset, engine)
         batches = constant.groupBy { it.materialName }.mapNotNull { (name, group) ->

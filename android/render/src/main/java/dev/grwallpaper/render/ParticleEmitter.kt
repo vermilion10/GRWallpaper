@@ -47,6 +47,7 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
     private var clock = 0f
     private var pending = 0f
     private var finished = false
+    private var keeping = source.keeps != null
 
     val materialName: String get() = source.material
     val verticesPerParticle: Int get() = corners.size / 3
@@ -69,10 +70,12 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
         clock = -source.delay - START_MARGIN
         pending = 0f
         finished = false
+        keeping = source.keeps != null
     }
 
     fun stop() {
         finished = true
+        keeping = false
     }
 
     fun follow(world: FloatArray, ownScale: FloatArray?) {
@@ -134,7 +137,9 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
         while (index < particles.size) {
             val particle = particles[index]
             particle.age += step
-            if (particle.age >= particle.life) {
+            if (keeping && keep(particle)) {
+                index++
+            } else if (particle.age >= particle.life) {
                 spare += particle
                 particles[index] = particles.last()
                 particles.removeAt(particles.lastIndex)
@@ -143,6 +148,19 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
                 index++
             }
         }
+    }
+
+    private fun keep(particle: Particle): Boolean {
+        val (from, to) = source.keeps ?: return false
+        val end = particle.life * min(to, LAST_MOMENT)
+        if (particle.age < end) return false
+        val span = particle.life * (to - from)
+        if (span <= 0f) {
+            particle.age = end
+            return true
+        }
+        particle.age = particle.life * from + (particle.age - end) % span
+        return false
     }
 
     fun write(target: FloatArray, start: Int, limit: Int, camera: ParticleCamera): Int {
@@ -189,7 +207,11 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
     private fun release() {
         while (pending >= 1f) {
             pending -= 1f
-            if (particles.size < source.maxParticles && particles.size < PARTICLE_LIMIT) particles += spawn()
+            if (particles.size >= particleLimit) {
+                if (!keeping) continue
+                spare += particles.removeAt(0)
+            }
+            particles += spawn()
         }
     }
 
@@ -465,6 +487,7 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
 
         private const val GRAVITY = 9.81f
         private const val START_MARGIN = 1e-4f
+        private const val LAST_MOMENT = 0.9999f
         private const val FULL_TURN = 6.2831855f
         private const val DAMPEN_RATE = 30f
         private const val PARTICLE_LIMIT = 200

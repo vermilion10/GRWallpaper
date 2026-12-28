@@ -82,6 +82,8 @@ internal class GrMaterialProvider(
         } else if (parsed.showsOnlyInside && name.startsWith("toon")) {
             instance.setDoubleSided(true)
             instance.setCullingMode(Material.CullingMode.FRONT)
+        } else if (name.startsWith("effect") && parsed.float("_CullMode") == CULLS_FRONT) {
+            instance.setCullingMode(Material.CullingMode.FRONT)
         }
         return instance
     }
@@ -480,6 +482,7 @@ internal class GrMaterialProvider(
         val FULL = floatArrayOf(1f, 1f, 1f, 1f)
         val IDENTITY_TRANSFORM = List(16) { if (it % 5 == 0) 1f else 0f }
         const val ALL_CHANNELS = 15f
+        const val CULLS_FRONT = 1f
         const val ONE_MINUS_SOURCE_ALPHA = 10f
         val EFFECT_MAPS = listOf("baseColorMap", "normalMap", "metallicRoughnessMap", "emissiveMap", "occlusionMap")
         val EFFECT_MATRICES = listOf(

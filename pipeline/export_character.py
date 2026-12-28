@@ -59,6 +59,11 @@ def euler_to_quaternion(x, y, z):
     )
 
 
+def piece_rotation(angles):
+    x, y, z, w = euler_to_quaternion(*(math.degrees(angle) for angle in angles))
+    return [x, -y, -z, w]
+
+
 class CharacterExporter(SceneExporter):
     undrawn_layers = ()
 
@@ -72,6 +77,7 @@ class CharacterExporter(SceneExporter):
         self.pass_materials = {}
         self.attaching = False
         self.wearing = False
+        self.turning = []
         self.skipped_bindings = 0
 
     def export_node(self, game_object_reader):
@@ -90,6 +96,57 @@ class CharacterExporter(SceneExporter):
 
     def keeps_shape(self, material):
         return not self.attaching or self.wearing or self.is_solid_material(material, True)
+
+    def export_piece(self, system, render, mesh_pointer, material, extras):
+        piece = effects.lasting_piece(system, render, mesh_pointer) if self.wearing else None
+        mesh = self.export_mesh(mesh_pointer, [material]) if piece else None
+        if mesh is None:
+            return False
+        extras["piece"] = {**piece, "mesh": mesh}
+        return True
+
+    def place_piece(self, index, piece):
+        nodes, meshes = self.gltf.doc["nodes"], self.gltf.doc["meshes"]
+        primitives = [dict(p) for p in meshes[piece["mesh"]]["primitives"]]
+        for primitive in primitives:
+            if self.gltf.doc["materials"][primitive["material"]]["extras"]["shader"] in PARTICLE_SHADERS:
+                primitive["attributes"] = {**primitive["attributes"], "COLOR_0": self.tinted_colors(primitive, piece["color"])}
+        meshes.append({"primitives": primitives})
+        nodes.append({
+            "name": f"{nodes[index]['name']}Piece",
+            "mesh": len(meshes) - 1,
+            "scale": piece["size"],
+            "rotation": piece_rotation(piece["angles"]),
+        })
+        nodes[index].setdefault("children", []).append(len(nodes) - 1)
+        if piece["speeds"]:
+            self.turning.append((len(nodes) - 1, piece["angles"], piece["speeds"]))
+        return len(nodes) - 1
+
+    def tinted_colors(self, primitive, tint):
+        accessors, views = self.gltf.doc["accessors"], self.gltf.doc["bufferViews"]
+        count = accessors[primitive["attributes"]["POSITION"]]["count"]
+        colors = np.ones((count, 4), dtype=np.float32)
+        if "COLOR_0" in primitive["attributes"]:
+            accessor = accessors[primitive["attributes"]["COLOR_0"]]
+            start = views[accessor["bufferView"]].get("byteOffset", 0) + accessor.get("byteOffset", 0)
+            colors = np.frombuffer(bytes(self.gltf.blob[start:start + count * 16]), dtype=np.float32).reshape(-1, 4)
+        return self.gltf.add_accessor(np.clip(colors * np.array(tint), 0, 1).astype(np.float32), "VEC4", ARRAY_BUFFER)
+
+    def turn_pieces(self, frame_rate):
+        animation = next(a for a in self.gltf.doc["animations"] if a["name"] == BRACELET)
+        accessors = self.gltf.doc["accessors"]
+        periods = [2 * math.pi / abs(speed) for _, _, speeds in self.turning for speed in speeds if speed]
+        length = max((accessors[s["input"]]["max"][0] for s in animation["samplers"]), default=max(periods))
+        for node, angles, speeds in self.turning:
+            turns = [round(speed * length / (2 * math.pi)) for speed in speeds]
+            times = np.linspace(0, length, max(round(length * frame_rate / 2), 2) + 1)
+            keys = [piece_rotation([a + 2 * math.pi * t * time / length for a, t in zip(angles, turns)]) for time in times]
+            for i in range(1, len(keys)):
+                if np.dot(keys[i], keys[i - 1]) < 0:
+                    keys[i] = [-v for v in keys[i]]
+            sampler = self.add_sampler(animation, times, np.array(keys), "VEC4")
+            animation["channels"].append({"sampler": sampler, "target": {"node": node, "path": "rotation"}})
 
     def describe_particles(self, system, render, mesh_pointer):
         if self.wearing:
@@ -369,10 +426,12 @@ class CharacterExporter(SceneExporter):
         nodes[parent].setdefault("children", []).append(top)
         shown = set(self.active_nodes(top))
         worn = []
-        for index in self.subtree(top):
+        for index in list(self.subtree(top)):
             node = nodes[index]
             extras = node.pop("extras", {})
             emitter = extras.get("emitter")
+            if index in shown and "piece" in extras:
+                node = nodes[self.place_piece(index, extras["piece"])]
             if index in shown and emitter and self.is_worn(emitter["material"]):
                 material = self.worn_material(emitter["material"], extras, len(worn))
                 node["extras"] = {"emitter": {**emitter, "animation": BRACELET, "material": material}}
@@ -541,6 +600,8 @@ class CharacterExporter(SceneExporter):
         if worn and worn["materials"]:
             self.gltf.doc["animations"].append({"name": BRACELET, "samplers": [], "channels": []})
             props.append(self.animate_effect(worn, frame_rate))
+            if self.turning:
+                self.turn_pieces(frame_rate)
             if not self.gltf.doc["animations"][-1]["channels"]:
                 self.gltf.doc["animations"].pop()
         for node in self.gltf.doc["nodes"]:

@@ -16,6 +16,7 @@ data class PackEmitter(
     val node: String? = null,
     val loops: Boolean = true,
     val delay: Float = 0f,
+    val keeps: List<Float>? = null,
     val speed: Float = 1f,
     val worldSpace: Boolean = false,
     val scaling: Int = 0,

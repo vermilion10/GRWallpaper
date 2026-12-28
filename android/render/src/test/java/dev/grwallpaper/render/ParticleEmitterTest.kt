@@ -16,6 +16,8 @@ class ParticleEmitterTest {
     private fun emitter(
         loops: Boolean = false,
         delay: Float = 0f,
+        keeps: List<Float>? = null,
+        limit: Int = 50,
         sizeZ: List<List<Float>>? = null,
         mesh: PackParticleMesh? = null,
     ) = ParticleEmitter(
@@ -26,7 +28,8 @@ class ParticleEmitterTest {
             animation = "Wave",
             loops = loops,
             delay = delay,
-            maxParticles = 50,
+            keeps = keeps,
+            maxParticles = limit,
             life = one,
             startSpeed = zero,
             size = one,
@@ -55,6 +58,27 @@ class ParticleEmitterTest {
         assertEquals(written.size, end)
         assertEquals(0.25f, written[2], 1e-5f)
         assertEquals(1f, written[19], 1e-5f)
+    }
+
+    @Test
+    fun keptParticlesStayUntilStopped() {
+        listOf(listOf(1f, 1f), listOf(0f, 1f), listOf(0.5f, 1f)).forEach { keeps ->
+            val emitter = emitter(keeps = keeps)
+            emitter.start()
+            emitter.run(20f)
+            assertEquals(8, emitter.count)
+            emitter.stop()
+            emitter.run(1.5f)
+            assertTrue(emitter.isEmpty)
+        }
+    }
+
+    @Test
+    fun newParticlesReplaceKeptOnes() {
+        val emitter = emitter(loops = true, keeps = listOf(1f, 1f), limit = 6)
+        emitter.start()
+        emitter.run(10f)
+        assertEquals(6, emitter.count)
     }
 
     @Test
