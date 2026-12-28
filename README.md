@@ -107,6 +107,7 @@ Tap **Library** to choose the scene and assistant, remove packs and change setti
 | Detail | **Lowest**, **Light**, **Balanced** (default) or **Sharp**. Lower levels draw fewer pixels and keep the device cooler. Lowest also turns off edge smoothing and simplifies leaves and textures, for older devices |
 | Frame rate | 30 or 60 fps. Battery Saver limits the wallpaper to 30 fps |
 | Breeze | Stirs hair and clothes while the assistant stands still |
+| Bracelet | Shows the awakening bracelet, for character packs that include one |
 | Check automatically | Asks GitHub for a new version when you open the app. This is the only time the app goes online by itself |
 
 > [!NOTE]

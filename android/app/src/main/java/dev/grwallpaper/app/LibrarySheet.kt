@@ -77,6 +77,7 @@ class SheetActions(
     val setIdle: (Int) -> Unit,
     val setDetail: (Int) -> Unit,
     val setBreeze: (Boolean) -> Unit,
+    val setBracelet: (Boolean) -> Unit,
     val setMusic: (Boolean) -> Unit,
     val setMusicVolume: (Float) -> Unit,
 )
@@ -127,6 +128,9 @@ fun LibrarySheet(
                 characters.assistants(character), character, 128.dp, 200.dp, actions,
             ) { removing = it }
             if (character != null && coatings.size > 1) CoatingChips(coatings, character, actions.select)
+            if (character?.manifest?.hasBracelet == true) {
+                SwitchRow("Bracelet", "Show the bracelet the assistant earns at full awakening", settings.bracelet, actions.setBracelet)
+            }
 
             val states = scene?.manifest?.states.orEmpty().map { it.name }
             if (scene != null && states.size > 1) {

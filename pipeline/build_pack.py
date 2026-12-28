@@ -135,6 +135,7 @@ KEYWORD_FLOATS = {
     "_QUICK_SPECULAR": ("_SpecularRange",),
     "_XMIRROR_ON": ("_Mirror_Reflection", "_Mirror_Min_Reflection"),
 }
+BRACELET = "bracelet"
 OUTLINE_SHADER = "XCharacter/Outline"
 CLOTH_EFFECT_SHADER = "XCharacter/EffectCharacter"
 FADING_KEYWORDS = {"_ALPHABLEND_ON", "_CHARACTER_DISSOLUTION", "_USE_UV_INTENSITY_MASK"}
@@ -342,8 +343,12 @@ class PackBuilder:
         material["extras"]["overlay"] = kind
         self.use_extension("KHR_materials_sheen")
 
+    def used_meshes(self):
+        used = sorted({node["mesh"] for node in self.doc["nodes"] if "mesh" in node})
+        return [self.doc["meshes"][index] for index in used]
+
     def assign_channels(self):
-        for mesh in self.doc["meshes"]:
+        for mesh in self.used_meshes():
             for primitive in mesh["primitives"]:
                 attributes = dict(primitive["attributes"])
                 channels = attributes.pop("TEXCOORD_2", None)
@@ -1142,7 +1147,7 @@ class PackBuilder:
     def add_layers(self):
         by_name = {m.get("name"): i for i, m in enumerate(self.doc.get("materials", []))}
         added = 0
-        for mesh in self.doc["meshes"]:
+        for mesh in self.used_meshes():
             for primitive in list(mesh["primitives"]):
                 name = self.doc["materials"][primitive["material"]].get("name")
                 for suffix in LAYER_SUFFIXES:
@@ -1698,7 +1703,7 @@ def build_character(args):
         builder.assign_material_textures()
         builder.mark_rims()
         builder.separate_color_and_data()
-        animations = [a["name"] for a in builder.doc.get("animations", [])]
+        animations = [a["name"] for a in builder.doc.get("animations", []) if a["name"] != BRACELET]
         always, shown = hidden_nodes(args.tables, pathlib.PurePosixPath(prefab).stem, animations)
         builder.hide_nodes(always | builder.silhouettes())
         parts = builder.separate_parts(shown)

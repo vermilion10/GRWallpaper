@@ -77,6 +77,8 @@ val alphaBlend = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA :
 val additive = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : srcAlpha, dstRGB : one, dstA : one },"
 
 val solidQuiet = "blending : custom, blendFunction : { srcRGB : one, srcA : zero, dstRGB : zero, dstA : one },"
+val glowOnly = "blending : custom, blendFunction : { srcRGB : zero, srcA : one, dstRGB : one, dstA : zero },"
+val glowOver = "blending : custom, blendFunction : { srcRGB : zero, srcA : one, dstRGB : one, dstA : oneMinusSrcAlpha },"
 val alphaBlendQuiet = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : zero, dstRGB : oneMinusSrcAlpha, dstA : one },"
 val additiveQuiet = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : zero, dstRGB : one, dstA : one },"
 
@@ -119,6 +121,8 @@ val compileMaterials = tasks.register<CompileMaterials>("compileMaterials") {
             "prop" to "prop.mat",
             "spectral" to "spectral.mat|BLENDING=$alphaBlendQuiet",
             "outline" to "outline.mat",
+            "glowmask" to "glowmask.mat|BLENDING=$glowOnly",
+            "glowmask_over" to "glowmask.mat|BLENDING=$glowOver",
             "water" to "water.mat|BLENDING=$layeredQuiet",
             "sky" to "sky.mat",
             "highlights" to "highlights.mat",

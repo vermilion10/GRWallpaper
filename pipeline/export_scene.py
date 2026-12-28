@@ -450,6 +450,8 @@ class SceneExporter:
             primitives.append(primitive)
         if not primitives:
             return None
+        passes = [self.extra_pass(index) for index in material_indices[len(mesh.m_SubMeshes) :]]
+        primitives += [{**primitives[-1], "material": index} for index in passes if index is not None]
         gltf_mesh = {"name": mesh.m_Name, "primitives": primitives}
         if targets:
             gltf_mesh["weights"] = [0.0] * len(targets)
@@ -458,6 +460,9 @@ class SceneExporter:
         result = len(self.gltf.doc["meshes"]) - 1
         self.mesh_cache[key] = result
         return result
+
+    def extra_pass(self, material):
+        return None
 
     def morph_targets(self, mesh, count):
         shapes = getattr(mesh, "m_Shapes", None)

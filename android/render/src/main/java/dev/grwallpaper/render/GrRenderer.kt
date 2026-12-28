@@ -37,6 +37,13 @@ class GrRenderer internal constructor(private val thread: RenderThread) {
             thread.post { breeze = value }
         }
 
+    var bracelet = true
+        set(value) {
+            if (field == value) return
+            field = value
+            thread.post { bracelet = value }
+        }
+
     var characterPositions: Map<String, CharacterPositions> = emptyMap()
         set(value) {
             if (field == value) return

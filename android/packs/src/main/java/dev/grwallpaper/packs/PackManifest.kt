@@ -49,9 +49,13 @@ data class PackManifest(
 
     val group: String get() = coating?.group ?: id
 
+    val hasBracelet: Boolean get() = props.any { it.animation == BRACELET }
+
     val voiceFiles: List<String> get() = reactions.mapNotNull { it.voice }.distinct()
 
     companion object {
+        const val BRACELET = "bracelet"
+
         private val json = Json { ignoreUnknownKeys = true }
 
         fun parse(text: String): PackManifest {

@@ -24,6 +24,7 @@ data class PackEmitter(
     val startSpeed: PackRange,
     val size: PackRange,
     val sizeY: PackRange? = null,
+    val sizeZ: PackRange? = null,
     val rotation: List<PackRange>,
     val color: PackColorRange,
     val gravity: PackRange,

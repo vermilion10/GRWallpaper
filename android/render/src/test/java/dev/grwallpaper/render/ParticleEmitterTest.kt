@@ -2,6 +2,7 @@ package dev.grwallpaper.render
 
 import dev.grwallpaper.packs.PackBurst
 import dev.grwallpaper.packs.PackEmitter
+import dev.grwallpaper.packs.PackParticleMesh
 import dev.grwallpaper.packs.PackParticleRender
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -12,7 +13,12 @@ class ParticleEmitterTest {
     private val zero = listOf(listOf(0f), listOf(0f))
     private val white = listOf(listOf(listOf(1f, 1f, 1f, 1f)), listOf(listOf(1f, 1f, 1f, 1f)))
 
-    private fun emitter(loops: Boolean = false, delay: Float = 0f) = ParticleEmitter(
+    private fun emitter(
+        loops: Boolean = false,
+        delay: Float = 0f,
+        sizeZ: List<List<Float>>? = null,
+        mesh: PackParticleMesh? = null,
+    ) = ParticleEmitter(
         PackEmitter(
             material = "spark",
             matrix = List(16) { if (it % 5 == 0) 1f else 0f },
@@ -24,17 +30,32 @@ class ParticleEmitterTest {
             life = one,
             startSpeed = zero,
             size = one,
+            sizeZ = sizeZ,
+            mesh = mesh,
             rotation = listOf(zero, zero, zero),
             color = white,
             gravity = zero,
             rate = zero,
             bursts = listOf(PackBurst(0f, 5f), PackBurst(0.5f, 3f)),
-            render = PackParticleRender(),
+            render = if (mesh == null) PackParticleRender() else PackParticleRender(mode = 4, alignment = 2),
         ),
         1,
     )
 
     private fun ParticleEmitter.run(seconds: Float) = repeat((seconds / STEP).toInt()) { play(STEP) }
+
+    @Test
+    fun meshesKeepTheirOwnDepth() {
+        val mesh = PackParticleMesh(listOf(0f, 0f, 1f, 1f, 0f, 1f, 0f, 1f, 1f), List(6) { 0f })
+        val emitter = emitter(sizeZ = listOf(listOf(0.25f), listOf(0.25f)), mesh = mesh)
+        emitter.start()
+        emitter.run(0.1f)
+        val written = FloatArray(27 * 5)
+        val end = emitter.write(written, 0, written.size, ParticleCamera())
+        assertEquals(written.size, end)
+        assertEquals(0.25f, written[2], 1e-5f)
+        assertEquals(1f, written[19], 1e-5f)
+    }
 
     @Test
     fun startsEmpty() = assertTrue(emitter().isEmpty)

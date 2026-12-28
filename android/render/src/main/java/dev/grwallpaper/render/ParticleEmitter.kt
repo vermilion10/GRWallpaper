@@ -28,6 +28,7 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
     private val startSpeed = Curve(source.startSpeed)
     private val size = Curve(source.size)
     private val sizeY = source.sizeY?.let(::Curve)
+    private val sizeZ = source.sizeZ?.let(::Curve)
     private val rotation = source.rotation.map(::Curve)
     private val color = ColorCurve(source.color)
     private val gravity = Curve(source.gravity)
@@ -200,6 +201,7 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
         particle.life = life.at(time, random.nextFloat()).coerceAtLeast(0.02f)
         particle.size = size.at(time, random.nextFloat())
         particle.sizeY = sizeY?.at(time, random.nextFloat()) ?: particle.size
+        particle.sizeZ = sizeZ?.at(time, random.nextFloat()) ?: particle.size
         particle.gravity = gravity.at(time, random.nextFloat())
         repeat(3) { particle.rotation[it] = rotation[it].at(time, random.nextFloat()) }
         val mix = random.nextFloat()
@@ -304,10 +306,11 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
         val growY = sizeYOverLife?.at(progress, particle.seed) ?: grow
         val width = particle.size * grow
         val height = particle.sizeY * growY
+        val depth = particle.sizeZ * grow
         particle.position.copyInto(center)
         if (!source.worldSpace) transform(matrix, center, 1f)
         val sizeScale = if (source.scaling == SCALE_SHAPE_ONLY) UNIT_SCALE else scale
-        val bounds = radius * max(abs(width), abs(height)) * max(sizeScale[0], max(sizeScale[1], sizeScale[2])) * stretch(particle)
+        val bounds = radius * max(abs(width), max(abs(height), abs(depth))) * max(sizeScale[0], max(sizeScale[1], sizeScale[2])) * stretch(particle)
         if (!camera.sees(center[0], center[1], center[2], bounds)) return start
         val axes = orientation(particle, camera)
         val red = tinted(particle, progress, 0)
@@ -326,7 +329,7 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
         val row = frame / columns
         val scaleX = width * sizeScale[0]
         val scaleY = height * sizeScale[1]
-        val scaleZ = width * sizeScale[2]
+        val scaleZ = depth * sizeScale[2]
         var cursor = start
         var corner = 0
         var vertex = 0
@@ -453,6 +456,7 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
         var life = 1f
         var size = 1f
         var sizeY = 1f
+        var sizeZ = 1f
         var gravity = 0f
     }
 

@@ -26,6 +26,13 @@ class StoredSettingsTest {
     }
 
     @Test
+    fun `the bracelet shows until it is turned off`() {
+        assertEquals(true, StoredSettings.applied(stored).bracelet)
+        stored[StoredSettings.BRACELET] = false
+        assertEquals(false, StoredSettings.applied(stored).bracelet)
+    }
+
+    @Test
     fun `wallpaper follows the app before anything is applied`() {
         assertEquals("first", StoredSettings.applied(stored).packs.sceneId)
     }

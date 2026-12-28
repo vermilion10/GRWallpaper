@@ -225,8 +225,8 @@ def static_geometry(system, render, mesh_pointer):
     return (positions + np.array(pivot(render))) * np.array(scale), uv, colors * color, triangles
 
 
-def played_emitter(system, render, mesh_pointer):
-    result = emitter(system, render, mesh_pointer)
+def played_emitter(system, render, mesh_pointer, triangle_limit=MAX_MESH_TRIANGLES):
+    result = emitter(system, render, mesh_pointer, triangle_limit)
     if result is None:
         return None
     result["bursts"] = [
@@ -242,7 +242,7 @@ def played_emitter(system, render, mesh_pointer):
     return result if alive > 0 else None
 
 
-def emitter(system, render, mesh_pointer):
+def emitter(system, render, mesh_pointer, triangle_limit=MAX_MESH_TRIANGLES):
     initial = system["InitialModule"]
     emission = system["EmissionModule"]
     shape = system["ShapeModule"]
@@ -273,6 +273,8 @@ def emitter(system, render, mesh_pointer):
         result["render"]["pivot"] = pivot(render)
     if initial["size3D"]:
         result["sizeY"] = value_range(initial["startSizeY"])
+        if render["m_RenderMode"] == MESH_MODE:
+            result["sizeZ"] = value_range(initial["startSizeZ"])
     if initial["rotation3D"]:
         result["rotation"] = [value_range(initial[k]) for k in ("startRotationX", "startRotationY", "startRotation")]
     else:
@@ -327,10 +329,10 @@ def emitter(system, render, mesh_pointer):
         if not mesh_pointer:
             return None
         positions, uv, colors, triangles = read_mesh(mesh_pointer)
-        if len(triangles) > MAX_SIMPLIFIED_TRIANGLES:
+        if len(triangles) > MAX_SIMPLIFIED_TRIANGLES and triangle_limit == MAX_MESH_TRIANGLES:
             return None
-        if len(triangles) > MAX_MESH_TRIANGLES:
-            triangles = simplify(positions, triangles, MAX_MESH_TRIANGLES)
+        if len(triangles) > triangle_limit:
+            triangles = simplify(positions, triangles, triangle_limit)
         corners = triangles.reshape(-1)
         result["mesh"] = {
             "positions": [round(float(v), 4) for v in positions[corners].reshape(-1)],

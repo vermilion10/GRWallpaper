@@ -64,6 +64,7 @@ internal class StageRenderer(
 
     private var springs: SpringBones? = null
     private var idleTime = 0f
+    private var braceletTime = 0f
     private val drawnTilt = FloatArray(2)
     private val jointWorld = FloatArray(16)
     private val leash = Leash(WALK_REACH)
@@ -108,6 +109,13 @@ internal class StageRenderer(
         set(value) {
             field = value
             springs?.breeze = value
+            wake()
+        }
+
+    var bracelet = true
+        set(value) {
+            if (field == value) return
+            field = value
             wake()
         }
 
@@ -410,11 +418,16 @@ internal class StageRenderer(
         } else if (idle >= 0) {
             animator.applyAnimation(idle, idleTime)
         }
+        if (bracelet && model.braceletAnimation >= 0) {
+            if (!still || active != null) braceletTime += delta
+            braceletTime %= animator.getAnimationDuration(model.braceletAnimation).coerceAtLeast(MAX_FRAME_SECONDS)
+            animator.applyAnimation(model.braceletAnimation, braceletTime)
+        }
         keepInView(model, resting = active == null)
-        model.props?.show(sceneLayer.scene, clip?.name ?: model.manifest.animations.idle, active?.time ?: 0f)
+        model.props?.show(sceneLayer.scene, clip?.name ?: model.manifest.animations.idle, active?.time ?: 0f, bracelet)
         springs?.simulate(delta)
         animator.updateBoneMatrices()
-        model.clipEffects?.update(sceneLayer.scene, clip, clip?.name, delta, stageCamera.particleCamera)
+        model.clipEffects?.update(sceneLayer.scene, clip, clip?.name, delta, stageCamera.particleCamera, bracelet)
         model.surfaces.forEach { it.animate(delta) }
         val transforms = engine.transformManager
         model.faces.forEach { (surface, joint) ->

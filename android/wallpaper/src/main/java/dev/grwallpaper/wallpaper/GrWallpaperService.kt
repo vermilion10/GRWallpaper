@@ -148,6 +148,7 @@ class GrWallpaperService : WallpaperService() {
             loop.renderer.simplified = Detail.isSimplified(settings.detail)
             loop.renderer.still = settings.idle == IdleMode.STILL
             loop.renderer.breeze = settings.breeze
+            loop.renderer.bracelet = settings.bracelet
             loop.renderer.characterPositions = settings.characterPositions
             reactions?.voiceEnabled = settings.voice
             reactions?.touchEnabled = settings.touch

@@ -4,6 +4,7 @@
 
 - A Lowest detail level for older devices, which draws a smaller picture with simpler leaves and textures and no edge smoothing
 - Scene packs leave out scenery that can never be seen, which makes them smaller and faster to draw. Rebuild your scene packs to benefit; existing packs keep working
+- Characters wear their awakening bracelet, each outfit with its own design. A Bracelet switch in the library hides it. Rebuild your character packs to include it
 - A hint in the preview when the chosen packs run slowly, with a button that lowers the detail
 - A message that asks for a scene pack when only a character is imported
 - About, updates and problem reports can be opened before any pack is imported
@@ -11,6 +12,7 @@
 - Fixed missing glows and screen details in The First Spark, and smaller missing effects in Behind the Curtain and A Love Story Across Time. Rebuild these packs to include them
 - Fixed gaps in patterned ornaments on some outfits
 - Fixed the scale of the patterns in character effects
+- Fixed missing glowing layers on some outfits, and missing halos around glowing ornaments. Rebuild your character packs to include them, and update the app before you import the new packs
 - Fixed a crash that could happen when the device was too busy to draw for a few seconds
 - Fixed white and green blocks that could appear on some devices while no scene was imported
 

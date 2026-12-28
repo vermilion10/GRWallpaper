@@ -19,6 +19,7 @@ class Coatings:
         self.fashions = {r["Id"]: r for r in read_rows(tables / "share/fashion/fashion.csv")}
         self.models = {r["Id"]: r["ModelId"].lower() for r in read_rows(tables / "share/fight/npc/npcres.csv")}
         self.effects = read_rows(tables / "client/character/characteruieffect.csv")
+        self.bracelets = {r["Id"]: r["EffectPath"].lower() for r in read_rows(tables / "share/fashion/fashionaureole.csv")}
         self.names = set(pathlib.Path(args.names).read_text(encoding="utf-8").split("\n"))
         self.shared = {}
         for index in args.asset_index:
@@ -55,6 +56,11 @@ class Coatings:
                 found.append((f"{row['ActionId'] or SHOWCASE}{node}={asset}", bundle))
         return found
 
+    def bracelet(self, fashion):
+        asset = self.bracelets.get(fashion["AureoleId"])
+        bundle = self.bundle(asset) if asset else None
+        return (f"{fashion['EffectRootName']}={asset}", bundle) if bundle and fashion["EffectRootName"] else None
+
     def decrypt(self, bundles, folder):
         command = [self.args.pgrasset, "decrypt", *sorted(bundles), "--deps", "--primary", "local"]
         command += ["--game-dir", self.args.game_dir, "--names", str(self.args.names), "--output", str(folder.resolve())]
@@ -70,15 +76,19 @@ class Coatings:
             raise SystemExit(f"No bundle holds {model}")
         folders = self.clip_folders(model)
         props = self.props(fashion_id)
+        bracelet = self.bracelet(fashion)
+        needed = [bundle for _, bundle in (*props, *([bracelet] if bracelet else []))]
         work = pathlib.Path(self.args.work)
         decrypted, exported = work / "decrypted" / fashion_id, work / "exported" / fashion_id
-        self.decrypt({body, *self.clip_bundles(folders), *(bundle for _, bundle in props)}, decrypted)
+        self.decrypt({body, *self.clip_bundles(folders), *needed}, decrypted)
 
         command = ["uv", "run", "-q", str(HERE / "export_character.py"), str(decrypted), f"/{model}.prefab"]
         for folder in folders:
             command += ["--clips", folder]
         for prop, _ in props:
             command += ["--effect", prop]
+        if bracelet:
+            command += ["--bracelet", bracelet[0]]
         run([*command, "--skip-clips", "gacha", "--output", str(exported)])
 
         command = ["uv", "run", "-q", str(HERE / "build_pack.py"), "character", "--export", str(exported)]

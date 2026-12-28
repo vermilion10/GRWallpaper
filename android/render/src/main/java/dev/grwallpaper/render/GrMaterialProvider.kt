@@ -69,6 +69,7 @@ internal class GrMaterialProvider(
             name == "halo" -> created += HaloSurface(instance, parsed)
             name == "spectrum" -> created += SpectrumSurface(instance, parsed)
             name == "outline" -> configureOutline(instance, parsed)
+            name.startsWith("glowmask") -> configureGlowMask(instance, parsed)
             name == "prop" || name == "spectral" -> configureProp(instance, parsed, name == "spectral")
             name.startsWith("effect") -> configureEffect(instance, parsed, key)
             name == "sparkle" -> configureSparkle(instance, parsed)
@@ -118,6 +119,7 @@ internal class GrMaterialProvider(
         extras.shader == "XPlanet/XPlanetAtmosphere" -> "halo"
         extras.shader == "XAudioSpectrum/Bars" -> "spectrum"
         extras.shader == "XCharacter/Outline" -> "outline"
+        extras.shader == "XTransparentBloomModify" -> if (extras.float("_DstBlend") == ONE_MINUS_SOURCE_ALPHA) "glowmask_over" else "glowmask"
         extras.shader == "XEffect/Effect" -> {
             val family = if (extras.rimmed) "effect_rim" else if (onStage) "effect_stage" else "effect"
             when {
@@ -247,6 +249,12 @@ internal class GrMaterialProvider(
         instance.setMatrix("baseColorUvMatrix", IDENTITY)
         instance.setParameter("baseColorMap", white, sampler)
         created += if (spectral) SpectralSurface(instance, extras) else PropSurface(instance, extras)
+    }
+
+    private fun configureGlowMask(instance: MaterialInstance, extras: MaterialExtras) {
+        instance.setMatrix("baseColorUvMatrix", IDENTITY)
+        instance.setParameter("baseColorMap", white, sampler)
+        created += GlowMaskSurface(instance, extras)
     }
 
     private fun configureOutline(instance: MaterialInstance, extras: MaterialExtras) {
@@ -423,6 +431,7 @@ internal class GrMaterialProvider(
         val FULL = floatArrayOf(1f, 1f, 1f, 1f)
         val IDENTITY_TRANSFORM = List(16) { if (it % 5 == 0) 1f else 0f }
         const val ALL_CHANNELS = 15f
+        const val ONE_MINUS_SOURCE_ALPHA = 10f
         val EFFECT_MAPS = listOf("baseColorMap", "normalMap", "metallicRoughnessMap", "emissiveMap", "occlusionMap")
         val EFFECT_MATRICES = listOf(
             "baseColorUvMatrix",

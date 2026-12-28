@@ -4,6 +4,7 @@ import com.google.android.filament.Engine
 import com.google.android.filament.MaterialInstance
 import com.google.android.filament.Scene
 import com.google.android.filament.gltfio.FilamentAsset
+import dev.grwallpaper.packs.PackManifest
 import kotlin.math.sqrt
 
 internal class ClipEffects(
@@ -13,12 +14,14 @@ internal class ClipEffects(
     private val engine: Engine,
 ) {
     private val scratch = ParticleScratch()
-    private val groups = emitters.groupBy { it.animation }.map { (animation, played) ->
+    private val everything = emitters.groupBy { it.animation }.map { (animation, played) ->
         val batches = played.groupBy { it.materialName }.mapNotNull { (name, group) ->
             materials[name]?.let { ParticleBatch(engine, group, it, scratch) }
         }
         Group(animation, batches, played.map { Anchor(it, it.node?.let(asset::getFirstEntityByName) ?: 0) })
     }
+    private val worn = everything.filter { it.animation == PackManifest.BRACELET }
+    private val groups = everything - worn.toSet()
     private val world = FloatArray(16)
     private val local = FloatArray(16)
     private val ownScale = FloatArray(3)
@@ -28,14 +31,22 @@ internal class ClipEffects(
 
     init {
         val renderables = engine.renderableManager
-        groups.flatMap { it.batches }.forEach {
+        everything.flatMap { it.batches }.forEach {
             val renderable = renderables.getInstance(it.entity)
             renderables.setLayerMask(renderable, WaterMirror.ALL_LAYERS, WaterMirror.MOVING_LAYER)
             renderables.setPriority(renderable, PRIORITY)
         }
     }
 
-    fun update(scene: Scene, playing: Any?, animation: String?, seconds: Float, camera: ParticleCamera) {
+    fun update(scene: Scene, playing: Any?, animation: String?, seconds: Float, camera: ParticleCamera, bracelet: Boolean) {
+        worn.filter { it.shown != bracelet }.forEach { group ->
+            if (bracelet) {
+                group.anchors.forEach { it.emitter.start() }
+                show(scene, group)
+            } else {
+                hide(scene, group)
+            }
+        }
         if (playing !== clip) {
             clip = playing
             groups.forEach { group ->
@@ -48,14 +59,14 @@ internal class ClipEffects(
                 }
             }
         }
-        groups.filter { it.shown }.forEach { group ->
+        everything.filter { it.shown }.forEach { group ->
             group.anchors.forEach(::follow)
             group.batches.forEach { it.play(seconds, camera) }
-            if (clip == null && group.batches.all { it.isEmpty }) hide(scene, group)
+            if (group !in worn && clip == null && group.batches.all { it.isEmpty }) hide(scene, group)
         }
     }
 
-    fun removeFrom(scene: Scene) = groups.forEach { group ->
+    fun removeFrom(scene: Scene) = everything.forEach { group ->
         hide(scene, group)
         group.batches.forEach { it.destroy() }
     }

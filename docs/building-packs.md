@@ -41,7 +41,7 @@ Export a character with its skeleton, skin weights, facial blendshapes, animatio
 uv run pipeline/export_character.py path/to/decrypted r1luxiyamd010021.prefab --clips r1luxiyamdcommondisplay --output out/character
 ```
 
-Some animations use an object that the game keeps in a separate effect prefab, such as an instrument. `--effects-from` adds a folder of decrypted effect bundles, and `--effect CLIP=PREFAB` attaches a prefab to one animation (`CLIP@NODE=PREFAB` attaches it to a specific node). Both can be repeated. The object appears only while that animation plays.
+Some animations use an object that the game keeps in a separate effect prefab, such as an instrument. `--effects-from` adds a folder of decrypted effect bundles, and `--effect CLIP=PREFAB` attaches a prefab to one animation (`CLIP@NODE=PREFAB` attaches it to a specific node). Both can be repeated. The object appears only while that animation plays. `--bracelet NODE=PREFAB` attaches the awakening bracelet, which stays on during every animation and can be hidden in the app. `coatings.py` finds the right bracelet for each outfit in the game tables.
 
 Render the character posed at a frame of one of its clips:
 

@@ -23,6 +23,10 @@ TRANSFORM_CLASS = 4
 EFFECT_SHADERS = "XEffect/"
 PARTICLE_SHADERS = ("XEffect/Effect", "XEffect/EffectNoBatching")
 LIT_SHADERS = "XCharacter/"
+GLOW_MASK_SHADER = "XTransparentBloomModify"
+PASS_SHADERS = (GLOW_MASK_SHADER, "XCharacter/Character-", "XCharacter/EffectCharacter", *PARTICLE_SHADERS)
+BRACELET = "bracelet"
+BRACELET_TRIANGLES = 1000
 RIM_KEYWORD = "_RIM"
 SKINNED_MESH_RENDERER_CLASS = 137
 FACE_SHADOW_KEYWORD = "_SHADOW_OBJECT_SPACE_NORMAL_MAP"
@@ -65,7 +69,9 @@ class CharacterExporter(SceneExporter):
         self.pending_skins = []
         self.prop_materials = {}
         self.particle_materials = {}
+        self.pass_materials = {}
         self.attaching = False
+        self.wearing = False
         self.skipped_bindings = 0
 
     def export_node(self, game_object_reader):
@@ -83,11 +89,32 @@ class CharacterExporter(SceneExporter):
         return index
 
     def keeps_shape(self, material):
-        return not self.attaching or self.is_solid_material(material, True)
+        return not self.attaching or self.wearing or self.is_solid_material(material, True)
 
     def describe_particles(self, system, render, mesh_pointer):
+        if self.wearing:
+            return effects.played_emitter(system, render, mesh_pointer, BRACELET_TRIANGLES)
         describe = effects.played_emitter if self.attaching else effects.emitter
         return describe(system, render, mesh_pointer)
+
+    def extra_pass(self, material):
+        if material is None or self.attaching:
+            return None
+        materials = self.gltf.doc["materials"]
+        source = materials[material]
+        shader = source["extras"]["shader"].replace("Variant/", "")
+        glows = shader == GLOW_MASK_SHADER
+        blends = glows or EFFECT_SHADERS in shader or source.get("alphaMode") == "BLEND"
+        if not shader.startswith(PASS_SHADERS) or not blends:
+            return None
+        if material not in self.pass_materials:
+            self.pass_materials[material] = len(materials)
+            copied = copy.deepcopy(source)
+            copied["name"] = f"{source['name']}{'Glow' if glows else 'Pass'}"
+            if glows:
+                copied["alphaMode"] = "BLEND"
+            materials.append(copied)
+        return self.pass_materials[material]
 
     def load_glow_flow(self, component, mesh):
         name, flow = self.script_name(component)
@@ -329,6 +356,66 @@ class CharacterExporter(SceneExporter):
             materials[index]["extras"]["prop"] = True
         return {"animation": clip_name, "needle": needle, "first": first_node, "materials": sorted(used), "emits": bool(emitting)}
 
+    def attach_bracelet(self, root_index, case, needle):
+        nodes, meshes = self.gltf.doc["nodes"], self.gltf.doc["meshes"]
+        _, prefab = self.find_prefab(needle.lower())
+        parent = next((i for i, node in enumerate(nodes) if node["name"] == case), None)
+        if parent is None:
+            raise SystemExit(f"No node named {case}")
+        first = len(nodes)
+        self.attaching = self.wearing = True
+        top = self.export_node(prefab)
+        self.attaching = self.wearing = False
+        nodes[parent].setdefault("children", []).append(top)
+        shown = set(self.active_nodes(top))
+        worn = []
+        for index in self.subtree(top):
+            node = nodes[index]
+            extras = node.pop("extras", {})
+            emitter = extras.get("emitter")
+            if index in shown and emitter and self.is_worn(emitter["material"]):
+                material = self.worn_material(emitter["material"], extras, len(worn))
+                node["extras"] = {"emitter": {**emitter, "animation": BRACELET, "material": material}}
+                worn.append(material)
+            if "mesh" not in node:
+                continue
+            primitives = [p for p in meshes[node["mesh"]]["primitives"] if self.is_worn(p.get("material"))]
+            if index not in shown or extras.get("rendererEnabled") is False or not primitives:
+                node.pop("mesh")
+                continue
+            copied = []
+            for primitive in primitives:
+                worn.append(self.worn_material(primitive["material"], extras, len(worn)))
+                copied.append({**primitive, "material": worn[-1]})
+            node["mesh"] = len(meshes)
+            meshes.append({"primitives": copied})
+        return {"animation": BRACELET, "first": first, "last": len(nodes) - 1, "materials": worn}
+
+    def active_nodes(self, index):
+        node = self.gltf.doc["nodes"][index]
+        if node.get("extras", {}).get("active") is False:
+            return
+        yield index
+        for child in node.get("children", []):
+            yield from self.active_nodes(child)
+
+    def is_worn(self, index):
+        shader = self.gltf.doc["materials"][index]["extras"]["shader"] if index is not None else ""
+        return shader in PARTICLE_SHADERS or LIT_SHADERS in shader
+
+    def worn_material(self, source, extras, number):
+        materials = self.gltf.doc["materials"]
+        copied = copy.deepcopy(materials[source])
+        copied["name"] = f"{copied['name']}Bracelet{number}"
+        copied["extras"].pop("prop", None)
+        for entry in extras.get("scripts", {}).get("XUvController", {}).get("Scrollers", []):
+            copied["extras"].setdefault("scroll", {})[entry["TextureName"]] = [entry["Speed"]["x"], entry["Speed"]["y"]]
+            if entry.get("UseCustomScaleOffset"):
+                placed = [entry["CustomScaleOffset"][axis] for axis in "xyzw"]
+                copied["extras"].setdefault("textureTransforms", {})[entry["TextureName"]] = placed
+        materials.append(copied)
+        return len(materials) - 1
+
     def keep_emitters(self, index, clip_name):
         node = self.gltf.doc["nodes"][index]
         extras = node.get("extras", {})
@@ -428,7 +515,7 @@ class CharacterExporter(SceneExporter):
         kept = [i for i in range(len(keys)) if i in (0, len(keys) - 1) or changing[i - 1] or changing[i]]
         return keys[kept].tolist()
 
-    def run_character(self, needle, name, clip_patterns, frame_rate, effects=(), skipped=()):
+    def run_character(self, needle, name, clip_patterns, frame_rate, effects=(), skipped=(), bracelet=None):
         prefab_path, root = self.find_prefab(needle)
         root_index = self.export_node(root)
         attached = []
@@ -437,6 +524,7 @@ class CharacterExporter(SceneExporter):
             clip_name, _, case = target.partition("@")
             attached.append(self.attach_effect(root_index, clip_name, case, needle))
             attached[-1]["last"] = len(self.gltf.doc["nodes"]) - 1
+        worn = self.attach_bracelet(root_index, *bracelet.split("=", 1)) if bracelet else None
         self.gltf.doc["scenes"][0]["nodes"] = [root_index]
         self.build_skins(root_index)
         nodes_by_hash = self.path_hashes(root_index)
@@ -448,8 +536,13 @@ class CharacterExporter(SceneExporter):
                 exported.append(clip.m_Name)
         shown = [e for e in attached if (e["materials"] or e["emits"]) and e["animation"] in exported]
         props = [prop for prop in [self.animate_effect(effect, frame_rate) for effect in shown] if prop["materials"]]
+        if worn and worn["materials"]:
+            self.gltf.doc["animations"].append({"name": BRACELET, "samplers": [], "channels": []})
+            props.append(self.animate_effect(worn, frame_rate))
+            if not self.gltf.doc["animations"][-1]["channels"]:
+                self.gltf.doc["animations"].pop()
         for node in self.gltf.doc["nodes"]:
-            if node.get("extras", {}).get("emitter", {}).get("animation", exported[0]) not in exported:
+            if node.get("extras", {}).get("emitter", {}).get("animation", exported[0]) not in (*exported, BRACELET):
                 del node["extras"]["emitter"]
         springs = self.export_springs()
         self.gltf.doc["scenes"][0]["extras"] = {"source": prefab_path, "springs": springs, "props": props}
@@ -478,6 +571,7 @@ def main():
         default=[],
         help="Object shown during one clip, or always without a clip, as [<clip>][@<node>]=<prefab path substring>",
     )
+    parser.add_argument("--bracelet", help="Bracelet worn all the time, as <node>=<prefab path substring>")
     parser.add_argument("--effects-from", type=pathlib.Path, action="append", default=[], help="Directories of decrypted bundles that hold the effects")
     parser.add_argument("--skip-clips", action="append", default=[], help="Substring of clip names to leave out")
     parser.add_argument("--fps", type=float, default=30.0)
@@ -490,7 +584,8 @@ def main():
         raise SystemExit(f"No .ab files under {args.bundles}")
     env = UnityPy.load(*files)
     exporter = CharacterExporter(env, args.output)
-    summary = exporter.run_character(args.prefab.lower(), args.name, [c.lower() for c in args.clips], args.fps, args.effect, args.skip_clips)
+    clips = [c.lower() for c in args.clips]
+    summary = exporter.run_character(args.prefab.lower(), args.name, clips, args.fps, args.effect, args.skip_clips, args.bracelet)
     print(json.dumps(summary, indent=2))
 
 

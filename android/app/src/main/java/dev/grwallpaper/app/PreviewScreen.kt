@@ -153,6 +153,8 @@ fun PreviewScreen() {
 
     LaunchedEffect(settings.breeze) { renderer.breeze = settings.breeze }
 
+    LaunchedEffect(settings.bracelet) { renderer.bracelet = settings.bracelet }
+
     LaunchedEffect(store) { positions = store.draft.first().characterPositions }
 
     LaunchedEffect(positions) {
@@ -302,6 +304,7 @@ fun PreviewScreen() {
                 setIdle = { scope.launch { store.setIdle(it) } },
                 setDetail = { scope.launch { store.setDetail(it) } },
                 setBreeze = { scope.launch { store.setBreeze(it) } },
+                setBracelet = { scope.launch { store.setBracelet(it) } },
                 setMusic = { scope.launch { store.setMusic(it) } },
                 setMusicVolume = { scope.launch { store.setMusicVolume(it) } },
             ),

@@ -3,6 +3,7 @@ package dev.grwallpaper.render
 import com.google.android.filament.Engine
 import com.google.android.filament.Scene
 import com.google.android.filament.gltfio.FilamentAsset
+import dev.grwallpaper.packs.PackManifest
 import dev.grwallpaper.packs.PackProp
 
 internal class Props(source: List<PackProp>, asset: FilamentAsset, surfaces: List<SurfaceMaterial>, engine: Engine) {
@@ -20,8 +21,10 @@ internal class Props(source: List<PackProp>, asset: FilamentAsset, surfaces: Lis
 
     val entities: Set<Int> = items.flatMap { it.entities.toList() }.toSet()
 
-    fun show(scene: Scene, animation: String?, seconds: Float) {
-        val (visible, hidden) = items.partition { it.animation == animation && it.fade.at(seconds).first > 0f }
+    fun show(scene: Scene, animation: String?, seconds: Float, bracelet: Boolean) {
+        val (visible, hidden) = items.partition {
+            if (it.animation == PackManifest.BRACELET) bracelet else it.animation == animation && it.fade.at(seconds).first > 0f
+        }
         hidden.filter { it.shown }.forEach {
             it.shown = false
             scene.removeEntities(it.entities)

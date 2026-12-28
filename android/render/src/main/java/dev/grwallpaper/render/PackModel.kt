@@ -1,6 +1,7 @@
 package dev.grwallpaper.render
 
 import com.google.android.filament.Engine
+import com.google.android.filament.RenderableManager
 import com.google.android.filament.Scene
 import com.google.android.filament.Texture
 import com.google.android.filament.gltfio.FilamentAsset
@@ -35,6 +36,8 @@ internal class PackModel(
         List(animator.animationCount) { animator.getAnimationName(it) }
     }
 
+    val braceletAnimation: Int by lazy { animations.indexOf(PackManifest.BRACELET) }
+
     fun addTo(engine: Engine, scene: Scene) {
         val renderables = engine.renderableManager
         if (manifest.type == PackType.CHARACTER) {
@@ -43,6 +46,7 @@ internal class PackModel(
                 renderables.setCulling(renderable, false)
                 renderables.setLayerMask(renderable, WaterMirror.ALL_LAYERS, WaterMirror.MOVING_LAYER)
             }
+            layerPasses(renderables)
             props = Props(manifest.props, asset, surfaces, engine)
             mouth = Mouth(asset, renderables)
         }
@@ -72,6 +76,14 @@ internal class PackModel(
             renderables.setLayerMask(renderables.getInstance(it.entity), WaterMirror.ALL_LAYERS, WaterMirror.MOVING_LAYER)
         }
         scene.addEntities(batches.map { it.entity }.toIntArray())
+    }
+
+    private fun layerPasses(renderables: RenderableManager) = asset.renderableEntities.map(renderables::getInstance).forEach { renderable ->
+        repeat(renderables.getPrimitiveCount(renderable)) {
+            val name = renderables.getMaterialInstanceAt(renderable, it).name
+            if (name.endsWith(LATER_PASS)) renderables.setBlendOrderAt(renderable, it, 1)
+            if (name.endsWith(GLOW_PASS)) renderables.setBlendOrderAt(renderable, it, 2)
+        }
     }
 
     fun removeFrom(scene: Scene) {
@@ -119,5 +131,7 @@ internal class PackModel(
     private companion object {
         const val WATER_PRIORITY = 3
         const val SKINNED = "skinned"
+        const val LATER_PASS = "Pass"
+        const val GLOW_PASS = "Glow"
     }
 }

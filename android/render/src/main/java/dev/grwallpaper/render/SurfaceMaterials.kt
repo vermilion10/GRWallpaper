@@ -215,6 +215,16 @@ internal class PropSurface(private val instance: MaterialInstance, extras: Mater
     override fun project(camera: StageCamera) = instance.setStage(camera)
 }
 
+internal class GlowMaskSurface(private val instance: MaterialInstance, extras: MaterialExtras) : SurfaceMaterial {
+    init {
+        instance.setParameter("strength", extras.float("_BloomFactor", 1f))
+        instance.setParameter("cutoff", if ("_ALPHATEST_ON" in extras.keywords) extras.float("_AlphaTestThresould", 0.05f) else 0f)
+        instance.setParameter("patterned", if ("ENABLE_MAIN" in extras.keywords) 1f else 0f)
+    }
+
+    override fun project(camera: StageCamera) = instance.setStage(camera)
+}
+
 internal class SpectralSurface(private val instance: MaterialInstance, extras: MaterialExtras) : SurfaceMaterial {
     private val rim = extras.linearColor("_RimColor", ONE)
     private val rimStrength = if (extras.keywords.any { "_RIM" in it }) extras.alpha("_RimColor", 0f, 1f) else 0f

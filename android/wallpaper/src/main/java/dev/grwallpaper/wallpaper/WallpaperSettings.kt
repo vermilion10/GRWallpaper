@@ -71,6 +71,7 @@ data class WallpaperSettings(
     val idle: Int = IdleMode.CALM,
     val detail: Int = Detail.BALANCED,
     val breeze: Boolean = true,
+    val bracelet: Boolean = true,
     val music: Boolean = false,
     val musicVolume: Float = 0.6f,
     val packs: PackSelection = PackSelection(),
@@ -116,6 +117,8 @@ class WallpaperSettingsStore(context: Context) {
 
     suspend fun setBreeze(value: Boolean) = set(StoredSettings.BREEZE, value)
 
+    suspend fun setBracelet(value: Boolean) = set(StoredSettings.BRACELET, value)
+
     suspend fun setMusic(value: Boolean) = set(StoredSettings.MUSIC, value)
 
     suspend fun setMusicVolume(value: Float) = set(StoredSettings.MUSIC_VOLUME, value)
@@ -146,6 +149,7 @@ internal object StoredSettings {
     val IDLE = intPreferencesKey("idle")
     val DETAIL = intPreferencesKey("detail")
     val BREEZE = booleanPreferencesKey("breeze")
+    val BRACELET = booleanPreferencesKey("bracelet")
     val MUSIC = booleanPreferencesKey("music")
     val MUSIC_VOLUME = floatPreferencesKey("music_volume")
     val SCENE_ID = stringPreferencesKey("scene_id")
@@ -225,6 +229,7 @@ internal object StoredSettings {
             idle = stored[IDLE] ?: defaults.idle,
             detail = stored[DETAIL] ?: defaults.detail,
             breeze = stored[BREEZE] ?: defaults.breeze,
+            bracelet = stored[BRACELET] ?: defaults.bracelet,
             music = stored[MUSIC] ?: defaults.music,
             musicVolume = stored[MUSIC_VOLUME] ?: defaults.musicVolume,
             packs = PackSelection(stored[sceneId], stored[characterId], stored[LIBRARY_REVISION] ?: 0),
