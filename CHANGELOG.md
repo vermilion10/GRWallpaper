@@ -1,23 +1,48 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
+Update the app first, then rebuild and import your packs. Existing packs keep working, but the changes marked with * only show with rebuilt packs.
+
+### New
+
+- Characters wear their awakening bracelet, each outfit with its own design. A Bracelet switch in the library hides it *
 - A Lowest detail level for older devices, which draws a smaller picture with simpler leaves and textures and no edge smoothing
-- Scene packs leave out scenery that can never be seen, which makes them smaller and faster to draw. Rebuild your scene packs to benefit; existing packs keep working
-- Characters wear their awakening bracelet, each outfit with its own design. A Bracelet switch in the library hides it. Rebuild your character packs to include it
 - A hint in the preview when the chosen packs run slowly, with a button that lowers the detail
 - A message that asks for a scene pack when only a character is imported
+
+### Improved
+
+- Scene packs leave out scenery that can never be seen, which makes them smaller and faster to draw *
 - About, updates and problem reports can be opened before any pack is imported
-- Fixed strongly lit surfaces that were too bright, such as the table in The First Spark
-- Fixed missing glows and screen details in The First Spark, and smaller missing effects in Behind the Curtain and A Love Story Across Time. Rebuild these packs to include them
-- Fixed gaps in patterned ornaments on some outfits
-- Fixed the scale of the patterns in character effects
-- Fixed missing glowing layers on some outfits, and missing halos around glowing ornaments. Rebuild your character packs to include them, and update the app before you import the new packs
-- Fixed black patches around the torn edges of some outfits. Rebuild your character packs to include this
-- Fixed missing veils, skirt linings and coat tails that are seen from the inside
-- Fixed sheer and icy layers of outfits that hid what is behind them, second patterns that were placed wrongly on cloth, and shine that covered whole hairstyles. Rebuild your character packs to include all of these
-- Fixed a crash that could happen when the device was too busy to draw for a few seconds
-- Fixed white and green blocks that could appear on some devices while no scene was imported
+
+### Fixed outfits
+
+- Missing glowing layers, and missing halos around glowing ornaments *
+- Missing veils, skirt linings and coat tails that are seen from the inside *
+- Sheer and icy layers that hid what is behind them *
+- Cloth patterns in the wrong place, and shine that covered whole hairstyles *
+- Black patches around the torn edges of cloth *
+- Gaps in patterned ornaments, and the wrong pattern scale in character effects
+
+### Fixed scenes
+
+- Strongly lit surfaces that were too bright, such as the table in The First Spark
+- Missing glows and screen details in The First Spark, and smaller missing effects in Behind the Curtain and A Love Story Across Time *
+
+### Fixed in the app
+
+- A crash that could happen when the device was too busy to draw for a few seconds
+- White and green blocks that could appear on some devices while no scene was imported
+
+### Known limitations
+
+- Trails, screen distortion and some fixed glows around characters are not shown
+- Outfits with many sheer layers run below 30 fps on mid-range phones in the most detailed scenes
+
+### Installing
+
+Android 12 or newer is required. From version 0.2.0 you can update inside the app, under Library > About. Otherwise download the APK below and open it on your device. Your packs and settings are kept.
 
 ## 0.2.0
 

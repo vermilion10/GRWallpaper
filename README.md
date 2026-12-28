@@ -54,8 +54,8 @@ Speed depends mostly on the graphics chip and on the packs you choose, so a devi
 
 | Device | Small scene, simple assistant | Most detailed scene and assistant |
 |---|---|---|
-| Galaxy A22 5G (Mali-G57 MC2, 6 GB) | 30 fps on **Light** | About 23 fps on **Light** |
-| Redmi Note 8 (Adreno 610, 4 GB) | 30 fps on **Lowest**, 20 to 28 fps on **Light** | About 13 fps on **Lowest**, 2 to 6 fps on **Light** |
+| Galaxy A22 5G (Mali-G57 MC2, 6 GB) | 30 fps on **Light** | About 21 fps on **Light** |
+| Redmi Note 8 (Adreno 610, 4 GB) | 30 fps on **Lowest**, 20 to 28 fps on **Light** | About 11 fps on **Lowest**, 2 to 6 fps on **Light** |
 
 A small scene uses about 0.3 GB of memory, and the most detailed combination about 1 GB. If the wallpaper stutters or the device gets warm, choose a lower detail level or a simpler scene. The preview suggests this by itself when it runs slowly.
 
