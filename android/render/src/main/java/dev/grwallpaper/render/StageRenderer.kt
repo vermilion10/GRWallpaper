@@ -341,6 +341,7 @@ internal class StageRenderer(
         model.asset.releaseSourceData()
         wake()
         model.settle(stateBlend.target)
+        frameRefused = false
         undrawn += model.manifest
     }
 
