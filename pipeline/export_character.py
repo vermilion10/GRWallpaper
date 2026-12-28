@@ -27,6 +27,9 @@ GLOW_MASK_SHADER = "XTransparentBloomModify"
 PASS_SHADERS = (GLOW_MASK_SHADER, "XCharacter/Character-", "XCharacter/EffectCharacter", *PARTICLE_SHADERS)
 BRACELET = "bracelet"
 BRACELET_TRIANGLES = 1000
+LONGEST_TURNING = 8
+LAMP = "braceletLight"
+LIGHT_SCRIPT = "XSphereLight"
 RIM_KEYWORD = "_RIM"
 SKINNED_MESH_RENDERER_CLASS = 137
 FACE_SHADOW_KEYWORD = "_SHADOW_OBJECT_SPACE_NORMAL_MAP"
@@ -59,6 +62,17 @@ def euler_to_quaternion(x, y, z):
     )
 
 
+def describe_light(light):
+    if light["OutterRadiusMode"] or light["LightIntensityMode"] or light["ColorControlMode"]:
+        return None
+    return {
+        "node": LAMP,
+        "color": [round(light["Color"][channel] * light["IntensityConstant"], 4) for channel in "rgb"],
+        "radius": round(light["OutterRadiusConstant"], 4),
+        "softness": round(light["shadowSmoothness"], 4),
+    }
+
+
 def piece_rotation(angles):
     x, y, z, w = euler_to_quaternion(*(math.degrees(angle) for angle in angles))
     return [x, -y, -z, w]
@@ -78,6 +92,7 @@ class CharacterExporter(SceneExporter):
         self.attaching = False
         self.wearing = False
         self.turning = []
+        self.lamp = None
         self.skipped_bindings = 0
 
     def export_node(self, game_object_reader):
@@ -137,7 +152,9 @@ class CharacterExporter(SceneExporter):
         animation = next(a for a in self.gltf.doc["animations"] if a["name"] == BRACELET)
         accessors = self.gltf.doc["accessors"]
         periods = [2 * math.pi / abs(speed) for _, _, speeds in self.turning for speed in speeds if speed]
-        length = max((accessors[s["input"]]["max"][0] for s in animation["samplers"]), default=max(periods))
+        lengths = [max(periods) * count for count in range(1, LONGEST_TURNING + 1)]
+        uneven = [max(abs(length / period - round(length / period)) / (length / period) for period in periods) for length in lengths]
+        length = max((accessors[s["input"]]["max"][0] for s in animation["samplers"]), default=lengths[int(np.argmin(uneven))])
         for node, angles, speeds in self.turning:
             turns = [round(speed * length / (2 * math.pi)) for speed in speeds]
             times = np.linspace(0, length, max(round(length * frame_rate / 2), 2) + 1)
@@ -430,6 +447,10 @@ class CharacterExporter(SceneExporter):
             node = nodes[index]
             extras = node.pop("extras", {})
             emitter = extras.get("emitter")
+            light = extras.get("scripts", {}).get(LIGHT_SCRIPT)
+            if index in shown and light:
+                node["name"] = LAMP
+                self.lamp = describe_light(light)
             if index in shown and "piece" in extras:
                 node = nodes[self.place_piece(index, extras["piece"])]
             if index in shown and emitter and self.is_worn(emitter["material"]):
@@ -599,7 +620,7 @@ class CharacterExporter(SceneExporter):
         props = [prop for prop in [self.animate_effect(effect, frame_rate) for effect in shown] if prop["materials"]]
         if worn and worn["materials"]:
             self.gltf.doc["animations"].append({"name": BRACELET, "samplers": [], "channels": []})
-            props.append(self.animate_effect(worn, frame_rate))
+            props.append({**self.animate_effect(worn, frame_rate), **({"light": self.lamp} if self.lamp else {})})
             if self.turning:
                 self.turn_pieces(frame_rate)
             if not self.gltf.doc["animations"][-1]["channels"]:

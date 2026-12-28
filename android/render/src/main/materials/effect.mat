@@ -52,6 +52,7 @@ material {
     { type : float4, name : rimColor },
     { type : float4, name : rimShape },
     { type : float2, name : rimFade },
+    { type : float, name : glowLimit },
     { type : mat4, name : clipFromStage, precision : high },
     { type : float4, name : stageEye, precision : high },
     { type : sampler2d, name : baseColorMap },
@@ -187,7 +188,7 @@ fragment {
         }
 
 #if ${STAGE}
-        color.rgb *= min(1.0, 1.5 / max(max(color.r, max(color.g, color.b)), 0.001));
+        color.rgb *= min(1.0, materialParams.glowLimit / max(max(color.r, max(color.g, color.b)), 0.001));
 #endif
         highp float distanceToCamera = dot(getWorldPosition() - getWorldCameraPosition(), -getWorldFromViewMatrix()[2].xyz);
         float far = saturate((distanceToCamera - materialParams.distanceFogRange.x) * materialParams.distanceFogRange.y);

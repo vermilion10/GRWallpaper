@@ -75,7 +75,9 @@ material {
     { type : float4, name : parallaxFront },
     { type : float4, name : parallaxBack },
     { type : float4, name : parallaxUse },
-    { type : float4, name : glowFlow, precision : high }
+    { type : float4, name : glowFlow, precision : high },
+    { type : float4, name : nearLight, precision : high },
+    { type : float4, name : nearLightColor }
     ]
 }
 
@@ -283,6 +285,13 @@ fragment {
         }
 
         color *= materialParams.characterLight;
+        if (materialParams.nearLight.w > 0.0) {
+            highp vec3 toLight = materialParams.nearLight.xyz - variable_stagePosition.xyz;
+            highp float distanceToLight = max(length(toLight), 0.00001);
+            float reach = 1.0 - min(distanceToLight * materialParams.nearLight.w, 1.0);
+            float facingLight = smoothstep(0.0, materialParams.nearLightColor.a, dot(n, toLight / distanceToLight));
+            color += albedo * materialParams.nearLightColor.rgb * facingLight * reach;
+        }
         color += plain * materialParams.emission.rgb * glow;
         color *= materialParams.bloomTint;
         float bloom = mix(base.a, 1.0, materialParams.softness.w) * materialParams.bloom;

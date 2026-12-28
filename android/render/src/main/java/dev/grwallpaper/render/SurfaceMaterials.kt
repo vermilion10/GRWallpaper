@@ -3,6 +3,7 @@ package dev.grwallpaper.render
 import com.google.android.filament.MaterialInstance
 import com.google.android.filament.Texture
 import com.google.android.filament.TextureSampler
+import dev.grwallpaper.packs.PackLight
 import kotlin.math.max
 
 internal interface SurfaceMaterial {
@@ -192,6 +193,13 @@ internal class ToonSurface(private val instance: MaterialInstance, extras: Mater
     }
 
     override fun project(camera: StageCamera) = instance.setStage(camera)
+
+    fun lightNearby(light: PackLight, world: FloatArray, shown: Boolean) {
+        if (!detailed) return
+        val (red, green, blue) = light.color
+        instance.setParameter("nearLight", world[12], world[13], world[14], if (shown) 1f / light.radius else 0f)
+        instance.setParameter("nearLightColor", red, green, blue, light.softness)
+    }
 
     fun face(world: FloatArray) {
         instance.setVector("faceAhead", normalize(floatArrayOf(world[4], world[5], world[6])))

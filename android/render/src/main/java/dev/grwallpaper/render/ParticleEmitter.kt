@@ -137,9 +137,8 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
         while (index < particles.size) {
             val particle = particles[index]
             particle.age += step
-            if (keeping && keep(particle)) {
-                index++
-            } else if (particle.age >= particle.life) {
+            if (keeping) keep(particle)
+            if (particle.age >= particle.life) {
                 spare += particle
                 particles[index] = particles.last()
                 particles.removeAt(particles.lastIndex)
@@ -150,17 +149,12 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
         }
     }
 
-    private fun keep(particle: Particle): Boolean {
-        val (from, to) = source.keeps ?: return false
+    private fun keep(particle: Particle) {
+        val (from, to) = source.keeps ?: return
         val end = particle.life * min(to, LAST_MOMENT)
-        if (particle.age < end) return false
+        if (particle.age < end) return
         val span = particle.life * (to - from)
-        if (span <= 0f) {
-            particle.age = end
-            return true
-        }
-        particle.age = particle.life * from + (particle.age - end) % span
-        return false
+        particle.age = if (span <= 0f) end else particle.life * from + (particle.age - end) % span
     }
 
     fun write(target: FloatArray, start: Int, limit: Int, camera: ParticleCamera): Int {

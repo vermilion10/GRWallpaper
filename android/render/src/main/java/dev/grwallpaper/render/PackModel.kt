@@ -37,6 +37,9 @@ internal class PackModel(
         List(animator.animationCount) { animator.getAnimationName(it) }
     }
 
+    val lamps = manifest.props.filter { it.animation == PackManifest.BRACELET }.mapNotNull { it.light }
+        .map { it to asset.getFirstEntityByName(it.node) }
+    val toons = surfaces.filterIsInstance<ToonSurface>()
     val braceletAnimation: Int by lazy { animations.indexOf(PackManifest.BRACELET) }
 
     fun addTo(engine: Engine, scene: Scene) {
@@ -69,6 +72,9 @@ internal class PackModel(
         val materials = asset.instance.materialInstances.associateBy { it.name }
         val scratch = ParticleScratch()
         emitters.forEach { materials[it.materialName]?.setCullingMode(Material.CullingMode.NONE) }
+        val worn = manifest.props.filter { it.animation == PackManifest.BRACELET }.flatMap { it.materials } +
+            emitters.filter { it.animation == PackManifest.BRACELET }.map { it.materialName }
+        worn.forEach { effects[it]?.glowFully() }
         val (played, constant) = emitters.partition { it.animation != null }
         if (played.isNotEmpty()) clipEffects = ClipEffects(played, materials, asset, engine)
         batches = constant.groupBy { it.materialName }.mapNotNull { (name, group) ->

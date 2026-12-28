@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Update the app first, then rebuild your character packs. The changes marked with * only show with rebuilt packs.
+
+- Bracelets keep turning instead of stopping after they appear *
+- Bracelets glow as brightly as they should
+- Bracelets that carry a light shine on the arm that wears them *
+
 ## 0.3.1
 
 Update the app first, then rebuild and import your character packs. Existing packs keep working, but the changes marked with * only show with rebuilt packs.

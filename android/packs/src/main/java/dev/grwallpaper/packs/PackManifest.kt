@@ -274,6 +274,15 @@ data class PackProp(
     val animation: String,
     val materials: List<String> = emptyList(),
     val fade: List<List<Float>> = emptyList(),
+    val light: PackLight? = null,
+)
+
+@Serializable
+data class PackLight(
+    val node: String,
+    val color: List<Float>,
+    val radius: Float,
+    val softness: Float = 0.5f,
 )
 
 @Serializable

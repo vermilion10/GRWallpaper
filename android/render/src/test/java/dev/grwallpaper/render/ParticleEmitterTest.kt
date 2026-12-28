@@ -7,6 +7,7 @@ import dev.grwallpaper.packs.PackParticleRender
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.cos
 
 class ParticleEmitterTest {
     private val one = listOf(listOf(1f), listOf(1f))
@@ -20,6 +21,7 @@ class ParticleEmitterTest {
         limit: Int = 50,
         sizeZ: List<List<Float>>? = null,
         mesh: PackParticleMesh? = null,
+        spin: List<List<List<Float>>>? = null,
     ) = ParticleEmitter(
         PackEmitter(
             material = "spark",
@@ -36,6 +38,7 @@ class ParticleEmitterTest {
             sizeZ = sizeZ,
             mesh = mesh,
             rotation = listOf(zero, zero, zero),
+            spin = spin,
             color = white,
             gravity = zero,
             rate = zero,
@@ -71,6 +74,19 @@ class ParticleEmitterTest {
             emitter.run(1.5f)
             assertTrue(emitter.isEmpty)
         }
+    }
+
+    @Test
+    fun keptParticlesKeepTurning() {
+        val mesh = PackParticleMesh(listOf(1f, 0f, 0f, 1f, 1f, 0f, 0f, 1f, 0f), List(6) { 0f })
+        val emitter = emitter(keeps = listOf(1f, 1f), mesh = mesh, spin = listOf(zero, zero, one))
+        fun corner() = FloatArray(27 * 8).also { emitter.write(it, 0, it.size, ParticleCamera()) }.take(2)
+        emitter.start()
+        emitter.run(5f)
+        val before = corner()
+        emitter.run(1f)
+        val after = corner()
+        assertEquals(cos(1f), before[0] * after[0] + before[1] * after[1], 0.05f)
     }
 
     @Test

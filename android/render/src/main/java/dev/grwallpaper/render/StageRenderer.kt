@@ -430,6 +430,12 @@ internal class StageRenderer(
         model.clipEffects?.update(sceneLayer.scene, clip, clip?.name, delta, stageCamera.particleCamera, bracelet)
         model.surfaces.forEach { it.animate(delta) }
         val transforms = engine.transformManager
+        model.lamps.forEach { (light, node) ->
+            if (transforms.hasComponent(node)) {
+                val world = transforms.getWorldTransform(transforms.getInstance(node), jointWorld)
+                model.toons.forEach { it.lightNearby(light, world, bracelet) }
+            }
+        }
         model.faces.forEach { (surface, joint) ->
             if (transforms.hasComponent(joint)) surface.face(transforms.getWorldTransform(transforms.getInstance(joint), jointWorld))
         }

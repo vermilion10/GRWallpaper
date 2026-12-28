@@ -44,6 +44,7 @@ internal class EffectSurface(
         )
         val onScreen = staged && extras.isSolidEffect && "_MAINTEX_SCREEN_UV" in extras.keywords
         instance.setParameter("screenScale", SCREEN_HEIGHT / (SCREEN_WIDTH * SCREEN_WIDTH), 1f / SCREEN_HEIGHT, if (onScreen) 1f else 0f)
+        instance.setParameter("glowLimit", GLOW_LIMIT)
         instance.setVector4("fadeWeights", extras.fadeWeights)
         instance.setVector4("fadeShape", extras.fadeShape)
         instance.setParameter(
@@ -59,6 +60,8 @@ internal class EffectSurface(
             if (dissolvesByVertex || "_VERTEX_ALPHA_OFF" in extras.keywords) 0f else 1f,
         )
     }
+
+    fun glowFully() = instance.setParameter("glowLimit", FULL_GLOW)
 
     override fun project(camera: StageCamera) {
         if (staged) instance.setStage(camera)
@@ -137,6 +140,8 @@ internal class EffectSurface(
 
     private companion object {
         const val TIME_WRAP = 1000f
+        const val GLOW_LIMIT = 1.5f
+        const val FULL_GLOW = 500f
         const val SCREEN_WIDTH = 2560f
         const val SCREEN_HEIGHT = 1600f
         val NO_ROTATION = floatArrayOf(1f, 0f, 0f, 1f)

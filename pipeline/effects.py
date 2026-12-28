@@ -275,11 +275,10 @@ def lasting_piece(system, render, mesh_pointer):
     angles = [value_range(initial[name]) for name in ("startRotationX", "startRotationY", "startRotation")]
     angles = [high[0] if low == high and (initial["rotation3D"] or axis == 2) else 0.0 for axis, (low, high) in enumerate(angles)]
     speeds = [low[0] for low, _ in speeds]
-    paused = kept[0] == kept[1]
     return {
         "size": [low[0] for low, _ in sizes],
-        "angles": [angle + speed * initial["startLifetime"]["scalar"] if paused else angle for angle, speed in zip(angles, speeds)],
-        "speeds": None if paused or not any(speeds) else [speed * system["simulationSpeed"] for speed in speeds],
+        "angles": angles,
+        "speeds": [speed * system["simulationSpeed"] for speed in speeds] if any(speeds) else None,
         "color": middle(color_range(initial["startColor"], color_reader(render))).tolist(),
     }
 

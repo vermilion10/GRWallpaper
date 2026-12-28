@@ -41,6 +41,7 @@ SCRIPT_EXTRAS = {
     "CinemachineVirtualCamera",
     "XSceneBillboard",
     "XCloudsGroup",
+    "XSphereLight",
 }
 
 
