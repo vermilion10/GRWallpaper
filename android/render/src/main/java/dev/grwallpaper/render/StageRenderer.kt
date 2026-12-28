@@ -43,6 +43,8 @@ internal class StageRenderer(
         PostProcessor(engine, provider.material("highlights"), provider.material("glow"), provider.material("composite"))
     private val assetLoader = AssetLoader(engine, provider, EntityManager.get())
     private val queue = ArrayDeque<LoadedPack>()
+    private var characterPack: LoadedPack? = null
+    private var characterLimit = Int.MAX_VALUE
 
     private val undrawn = mutableListOf<PackManifest>()
     private var firstFrame: FirstFrame? = null
@@ -76,6 +78,7 @@ internal class StageRenderer(
             if (field == value) return
             field = value
             if (width > 0) resizeTargets()
+            refreshTextures()
             wake()
         }
 
@@ -110,6 +113,7 @@ internal class StageRenderer(
     fun load(pack: LoadedPack) {
         queue.removeAll { it.manifest.type == pack.manifest.type }
         queue.addLast(pack)
+        if (pack.manifest.type == PackType.CHARACTER) characterPack = pack
     }
 
     fun clear(type: PackType) {
@@ -126,6 +130,7 @@ internal class StageRenderer(
         } else {
             characterModel?.let(::destroyModel)
             characterModel = null
+            characterPack = null
             springs = null
             clip = null
         }
@@ -208,6 +213,7 @@ internal class StageRenderer(
         this.height = height
         portrait = height > width
         resizeTargets()
+        refreshTextures()
         waterMirror.resize(width, height)
         stageCamera.resize(width, height)
         placeCharacter()
@@ -275,7 +281,9 @@ internal class StageRenderer(
         }
         val emitters = pack.effects.mapIndexed { index, emitter -> ParticleEmitter(emitter, index) }
         val lut = manifest.postProcess?.lut?.let { imageTexture(engine, pack.images.getValue(it)) }
-        val asset = checkNotNull(assetLoader.createAsset(pack.model)) { "${manifest.name} is not a valid model" }
+        val limit = if (manifest.type == PackType.CHARACTER) textureLimit().also { characterLimit = it } else Int.MAX_VALUE
+        val created = withTrimmedTextures(pack.model, limit) { assetLoader.createAsset(pack.model) }
+        val asset = checkNotNull(created) { "${manifest.name} is not a valid model" }
         val loader = ResourceLoader(engine, false)
         check(loader.asyncBeginLoad(asset)) { "${manifest.name} could not be loaded" }
         val pending = LoadingModel(PackModel(manifest, asset, provider.takeCreated(), environments, lut, emitters), loader)
@@ -306,6 +314,7 @@ internal class StageRenderer(
         placeCharacter()
         springs?.reset()
         model.addTo(engine, sceneLayer.scene)
+        model.asset.releaseSourceData()
         wake()
         model.settle(stateBlend.target)
         undrawn += model.manifest
@@ -390,6 +399,14 @@ internal class StageRenderer(
         sceneLayer.resize(scaledWidth, scaledHeight, postProcessor.target)
     }
 
+    private fun textureLimit() =
+        if (width > 0 && min(width, height) * resolutionScale < LARGE_PICTURE) SMALL_TEXTURE else Int.MAX_VALUE
+
+    private fun refreshTextures() {
+        if (width == 0 || textureLimit() == characterLimit) return
+        characterPack?.takeIf { characterModel != null || loading?.model?.manifest?.type == PackType.CHARACTER }?.let(::load)
+    }
+
     private fun placeCharacter() {
         val character = characterModel ?: return
         val stage = sceneModel?.manifest?.stage ?: return
@@ -445,6 +462,8 @@ internal class StageRenderer(
     )
 
     companion object {
+        private const val LARGE_PICTURE = 800
+        private const val SMALL_TEXTURE = 1024
         private const val MAX_FRAME_SECONDS = 0.1f
         private const val CLIP_FADE_SECONDS = 0.25f
         private const val TOUCH_RADIUS = 0.12f
