@@ -86,6 +86,7 @@ fun LibrarySheet(
     library: LibraryState,
     settings: WallpaperSettings,
     actions: SheetActions,
+    updates: UpdateState,
     onDismiss: () -> Unit,
 ) {
     val items = library.items.orEmpty()
@@ -183,6 +184,7 @@ fun LibrarySheet(
             Choices(listOf(30 to "30 fps", 60 to "60 fps"), settings.frameRate, actions.setFrameRate)
             Hint("60 fps uses more battery.")
             SwitchRow("Breeze", "Stir hair and clothes while the assistant stands still", settings.breeze, actions.setBreeze)
+            AboutSection(updates)
         }
     }
 
@@ -231,7 +233,7 @@ private fun CoatingChips(coatings: List<LibraryItem>, selected: LibraryItem, onS
 }
 
 @Composable
-private fun Hint(text: String) = Text(
+internal fun Hint(text: String) = Text(
     text = text,
     style = MaterialTheme.typography.bodyMedium,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -239,7 +241,7 @@ private fun Hint(text: String) = Text(
 )
 
 @Composable
-private fun SectionTitle(text: String) = Text(
+internal fun SectionTitle(text: String) = Text(
     text = text,
     style = MaterialTheme.typography.titleLarge,
     modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 12.dp).semantics { heading() },
@@ -347,7 +349,7 @@ private fun VolumeRow(title: String, volume: Float, onChange: (Float) -> Unit) {
 }
 
 @Composable
-private fun SwitchRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth()
             .toggleable(checked, role = Role.Switch, onValueChange = onChange)

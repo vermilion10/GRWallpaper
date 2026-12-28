@@ -53,4 +53,6 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.compose)
     implementation(libs.coroutines.android)
+    implementation(libs.serialization.json)
+    testImplementation(libs.junit)
 }

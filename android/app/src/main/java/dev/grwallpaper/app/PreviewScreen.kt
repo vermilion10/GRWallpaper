@@ -78,6 +78,7 @@ fun PreviewScreen() {
     val packs = remember { PackLibrary(context) }
     val store = remember { WallpaperSettingsStore(context) }
     val library = remember { LibraryState(context, packs, store) }
+    val updates = remember { UpdateState(context) }
     val settings by store.draft.collectAsState(WallpaperSettings())
     val surface = remember { GrSurfaceView(context) }
     val renderer = surface.loop.renderer
@@ -121,6 +122,8 @@ fun PreviewScreen() {
             reading = false
         }
     }
+
+    LaunchedEffect(updates) { updates.checkOnOpen() }
 
     LaunchedEffect(settings.sceneModes, settings.motion) { states.configure(settings) }
 
@@ -267,9 +270,11 @@ fun PreviewScreen() {
                 setMusic = { scope.launch { store.setMusic(it) } },
                 setMusicVolume = { scope.launch { store.setMusicVolume(it) } },
             ),
+            updates = updates,
             onDismiss = { sheetOpen = false },
         )
     }
+    UpdateDialog(updates)
 }
 
 @Composable
