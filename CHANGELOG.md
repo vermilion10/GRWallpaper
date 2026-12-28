@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Building packs takes three commands: one reads the installed game, one builds scenes and one builds characters. Music, voice lines and thumbnails are included automatically
+- The pack guide covers every step from an installed game to finished packs
+- Fixed the Blender previews, which failed when given a relative path
+
 ## 0.3.0
 
 Update the app first, then rebuild and import your packs. Existing packs keep working, but the changes marked with * only show with rebuilt packs.

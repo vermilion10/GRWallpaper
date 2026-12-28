@@ -1,5 +1,6 @@
 import argparse
 import math
+import os
 import sys
 
 import bpy
@@ -9,8 +10,8 @@ from mathutils import Vector
 def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     parser = argparse.ArgumentParser()
-    parser.add_argument("gltf")
-    parser.add_argument("output")
+    parser.add_argument("gltf", type=os.path.abspath)
+    parser.add_argument("output", type=os.path.abspath)
     parser.add_argument("--clip", default="UiStand1")
     parser.add_argument("--frame", type=int, default=1)
     parser.add_argument("--yaw", type=float, default=0.0)

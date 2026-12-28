@@ -1,12 +1,14 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "Pillow", "UnityPy>=1.25"]
+# ///
 import argparse
 import pathlib
 import re
-import subprocess
-import sys
 
-from build_pack import read_rows, tables_root
+from build_pack import LANGUAGE_COLUMNS, character_metadata, read_rows
+from game import Game, add_game_options, pack_options, report, run_script
 
-HERE = pathlib.Path(__file__).parent
 SHOWCASE = "UiStand1"
 PREFABS = "assets/product/role/charaterprefab"
 ANIMATIONS = "assets/product/role/animation"
@@ -15,20 +17,13 @@ ANIMATIONS = "assets/product/role/animation"
 class Coatings:
     def __init__(self, args):
         self.args = args
-        tables = tables_root(args.tables)
+        self.game = Game(args)
+        tables = self.game.table_root
         self.fashions = {r["Id"]: r for r in read_rows(tables / "share/fashion/fashion.csv")}
         self.models = {r["Id"]: r["ModelId"].lower() for r in read_rows(tables / "share/fight/npc/npcres.csv")}
         self.effects = read_rows(tables / "client/character/characteruieffect.csv")
         self.bracelets = {r["Id"]: r["EffectPath"].lower() for r in read_rows(tables / "share/fashion/fashionaureole.csv")}
-        self.names = set(pathlib.Path(args.names).read_text(encoding="utf-8").split("\n"))
-        self.shared = {}
-        for index in args.asset_index:
-            lines = pathlib.Path(index).read_text(encoding="utf-8").splitlines()
-            self.shared.update(line.split("\t")[:2] for line in lines if "\t" in line)
-
-    def bundle(self, asset):
-        own = f"{asset}.ab"
-        return own if own in self.names else self.shared.get(asset)
+        self.characters = {r["Id"]: r["LogName"] or r["Name"] for r in read_rows(tables / "share/character/character.csv")}
 
     def of_character(self, character_id):
         return [r["Id"] for r in self.fashions.values() if r["CharacterId"] == str(character_id)]
@@ -38,8 +33,8 @@ class Coatings:
         return [f"{ANIMATIONS}/{owner}/{owner}display/" for owner in (common, model)]
 
     def clip_bundles(self, folders):
-        packed = {bundle for asset, bundle in self.shared.items() if asset.startswith(tuple(folders))}
-        return packed | {name for name in self.names if name.startswith(tuple(folders))}
+        packed = {bundle for asset, bundle in self.game.shared.items() if asset.startswith(tuple(folders))}
+        return packed | {name for name in self.game.names if name.startswith(tuple(folders))}
 
     def props(self, fashion_id):
         rows = [r for r in self.effects if r["FashionId"] == fashion_id]
@@ -50,7 +45,7 @@ class Coatings:
         for row in rows:
             path = row["EffectPath[0]"].lower()
             asset = path if path.startswith("assets/") else f"assets/{path}"
-            bundle = self.bundle(asset)
+            bundle = self.game.bundle(asset)
             if bundle:
                 node = f"@{row['EffectRootName']}" if row["EffectRootName"] else ""
                 found.append((f"{row['ActionId'] or SHOWCASE}{node}={asset}", bundle))
@@ -58,20 +53,15 @@ class Coatings:
 
     def bracelet(self, fashion):
         asset = self.bracelets.get(fashion["AureoleId"])
-        bundle = self.bundle(asset) if asset else None
+        bundle = self.game.bundle(asset) if asset else None
         return (f"{fashion['EffectRootName']}={asset}", bundle) if bundle and fashion["EffectRootName"] else None
-
-    def decrypt(self, bundles, folder):
-        command = [self.args.pgrasset, "decrypt", *sorted(bundles), "--deps", "--primary", "local"]
-        command += ["--game-dir", self.args.game_dir, "--names", str(self.args.names), "--output", str(folder.resolve())]
-        run(command)
 
     def build(self, fashion_id):
         fashion = self.fashions.get(fashion_id)
         if fashion is None:
             raise SystemExit(f"Coating {fashion_id} not in fashion.csv")
         model = self.models[fashion["ResourcesId"]]
-        body = self.bundle(f"{PREFABS}/{model}.prefab")
+        body = self.game.bundle(f"{PREFABS}/{model}.prefab")
         if body is None:
             raise SystemExit(f"No bundle holds {model}")
         folders = self.clip_folders(model)
@@ -80,61 +70,63 @@ class Coatings:
         needed = [bundle for _, bundle in (*props, *([bracelet] if bracelet else []))]
         work = pathlib.Path(self.args.work)
         decrypted, exported = work / "decrypted" / fashion_id, work / "exported" / fashion_id
-        self.decrypt({body, *self.clip_bundles(folders), *needed}, decrypted)
+        self.game.decrypt({body, *self.clip_bundles(folders), *needed}, decrypted)
 
-        command = ["uv", "run", "-q", str(HERE / "export_character.py"), str(decrypted), f"/{model}.prefab"]
+        command = [str(decrypted), f"/{model}.prefab"]
         for folder in folders:
             command += ["--clips", folder]
         for prop, _ in props:
             command += ["--effect", prop]
         if bracelet:
             command += ["--bracelet", bracelet[0]]
-        run([*command, "--skip-clips", "gacha", "--output", str(exported)])
+        run_script("export_character.py", *command, "--skip-clips", "gacha", "--output", str(exported))
 
-        command = ["uv", "run", "-q", str(HERE / "build_pack.py"), "character", "--export", str(exported)]
-        command += ["--tables", self.args.tables, "--character-id", fashion["CharacterId"], "--fashion-id", fashion_id]
-        command += ["--output", self.args.output, "--compress-textures"]
-        for option in ("gltfpack", "voices", "lang", "texture-size", "thumb"):
-            value = getattr(self.args, option.replace("-", "_"))
-            if value:
-                command += [f"--{option}", value.format(id=fashion_id)]
-        run(command)
+        character = fashion["CharacterId"]
+        command = ["--export", str(exported), "--character-id", character, "--fashion-id", fashion_id, "--lang", self.args.lang]
+        command += pack_options(self.game, self.args, fashion_id, fashion["BigIcon"])
+        voices = self.voices(character, fashion_id)
+        if voices:
+            command += ["--voices", str(voices)]
+        run_script("build_pack.py", "character", *command)
+        report(self.args.output, f"character-{character}-{fashion_id}.grpack")
 
-
-def run(command):
-    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if result.returncode != 0:
-        raise SystemExit(f"{' '.join(command[:4])} failed\n{result.stdout[-1500:]}\n{result.stderr[-3000:]}")
-    for line in result.stderr.splitlines():
-        print(f"  {line}", file=sys.stderr)
+    def voices(self, character, fashion_id):
+        if self.args.voices or self.args.no_audio:
+            return self.args.voices
+        reactions = character_metadata(self.game.tables, character, self.args.lang, fashion_id)["reactions"]
+        return self.game.extract_audio([reaction["source"] for reaction in reactions])
 
 
 def main():
     parser = argparse.ArgumentParser(description="Build character packs for coatings straight from an installed game")
-    parser.add_argument("ids", nargs="*", help="Coating ids from fashion.csv")
+    parser.add_argument("ids", nargs="*", help="Coating ids, as shown by --list")
     parser.add_argument("--character-id", action="append", default=[], help="Build every coating of this character")
-    parser.add_argument("--list", action="store_true", help="Only list the selected coatings")
-    parser.add_argument("--pgrasset", help="Path to the PgrAssets.Cli executable")
-    parser.add_argument("--game-dir", help="Installed game directory")
-    parser.add_argument("--tables", required=True, help="Extracted game tables")
-    parser.add_argument("--names", required=True, type=pathlib.Path, help="Bundle name catalogue written by scan-names")
-    parser.add_argument("--asset-index", action="append", default=[], help="Asset index written by scan-assets, repeatable")
-    parser.add_argument("--work", default="work/coatings", help="Directory for intermediate files")
-    parser.add_argument("--output", default="work/packs")
-    parser.add_argument("--gltfpack")
-    parser.add_argument("--voices")
-    parser.add_argument("--lang")
-    parser.add_argument("--texture-size", help="Largest texture edge in pixels, for devices short on memory")
-    parser.add_argument("--thumb", help="Thumbnail path, with {id} in place of the coating id")
+    parser.add_argument("--work", default="work/coatings", help="Folder for intermediate files")
+    parser.add_argument("--voices", help="Folder of extracted voice lines, instead of extracting them")
+    parser.add_argument("--lang", default="ja", choices=sorted(LANGUAGE_COLUMNS), help="Language of voice lines and subtitles")
+    add_game_options(parser)
     args = parser.parse_args()
 
     coatings = Coatings(args)
     selected = list(args.ids)
     for character_id in args.character_id:
-        selected += coatings.of_character(character_id)
+        found = coatings.of_character(character_id)
+        if not found:
+            raise SystemExit(f"Unknown character {character_id}. Run with --list to see the ids")
+        selected += found
+    unknown = [i for i in selected if i not in coatings.fashions]
+    if unknown:
+        raise SystemExit(f"Unknown coating {', '.join(unknown)}. Run with --character-id and --list to see the ids")
+    if not selected:
+        if not args.list:
+            parser.error("give one or more coating ids, --character-id or --list")
+        for character_id, name in coatings.characters.items():
+            count = len(coatings.of_character(character_id))
+            if count:
+                print(f"{character_id}  {name:<32} {count} coating(s)")
     for fashion_id in selected:
         fashion = coatings.fashions[fashion_id]
-        print(fashion_id, fashion["Name"], coatings.models[fashion["ResourcesId"]], flush=True)
+        print(fashion_id, fashion["Name"], flush=True)
         if not args.list:
             coatings.build(fashion_id)
 

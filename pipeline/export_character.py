@@ -534,6 +534,8 @@ class CharacterExporter(SceneExporter):
             clip = reader.read()
             if self.export_clip(clip, nodes_by_hash, frame_rate):
                 exported.append(clip.m_Name)
+        if not exported:
+            raise SystemExit(f"No animation in the bundles matches {' or '.join(clip_patterns) or 'an empty --clips'}. The game may keep them in a shared bundle that is not decrypted yet; coatings.py finds it")
         shown = [e for e in attached if (e["materials"] or e["emits"]) and e["animation"] in exported]
         props = [prop for prop in [self.animate_effect(effect, frame_rate) for effect in shown] if prop["materials"]]
         if worn and worn["materials"]:

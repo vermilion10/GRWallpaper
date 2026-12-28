@@ -29,6 +29,7 @@ LANGUAGE_COLUMNS = {"ja": 0, "zh": 1, "ca": 2, "en": 3}
 MASK_TEXTURES = ("_MaskMap", "_MaskTex")
 RAMP_TEXTURES = ("_SkinRamp", "_MatCapTex")
 MAX_LIGHTMAP_SETS = 2
+THUMB_BACKGROUND = (43, 40, 48, 255)
 MAX_STATES = 2
 HIDDEN_HEIGHT = -5000.0
 STATE_PROPERTIES = {
@@ -1272,7 +1273,8 @@ class PackBuilder:
     def thumbnail(self, image_path, width=640):
         if not image_path:
             return None
-        image = Image.open(image_path).convert("RGB")
+        image = Image.open(image_path).convert("RGBA")
+        image = Image.alpha_composite(Image.new("RGBA", image.size, THUMB_BACKGROUND), image).convert("RGB")
         height = round(image.height * width / image.width)
         image.resize((width, height), Image.LANCZOS).save(self.staging / "thumb.webp", quality=88)
         return "thumb.webp"
@@ -1808,13 +1810,13 @@ def main():
         if kind == "scene":
             command.add_argument("--scene-id", required=True)
             command.add_argument("--camera", default="CamFarMain")
-            command.add_argument("--audio", help="Audio output directory of pgrasset extract (holds <sheet>/<cue>.wav), for the scene's music")
+            command.add_argument("--audio", help="Folder of extracted audio (holds <sheet>/<cue>.wav), for the scene's music")
             command.add_argument("--keep-hidden", action="store_true", help="Keep scenery that the camera can never see")
             command.add_argument("--stage", required=True, help="Stage file written by export_stage.py")
         else:
             command.add_argument("--character-id", required=True)
             command.add_argument("--fashion-id", help="Coating id from fashion.csv")
-            command.add_argument("--voices", help="Audio output directory of pgrasset extract (holds <lang>/<sheet>/<cue>.wav)")
+            command.add_argument("--voices", help="Folder of extracted voice lines (holds <lang>/<sheet>/<cue>.wav)")
             command.add_argument("--lang", default="ja", choices=sorted(LANGUAGE_COLUMNS))
             command.add_argument("--idle", default="StandAct0101")
     args = parser.parse_args()

@@ -1,6 +1,7 @@
 import argparse
 import ast
 import math
+import os
 import sys
 
 import bpy
@@ -13,8 +14,8 @@ RGBM_EXPONENT = 2.2
 def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     parser = argparse.ArgumentParser()
-    parser.add_argument("gltf")
-    parser.add_argument("output")
+    parser.add_argument("gltf", type=os.path.abspath)
+    parser.add_argument("output", type=os.path.abspath)
     parser.add_argument("--camera", default="CamFarMain")
     parser.add_argument("--set", type=int, default=0)
     parser.add_argument("--width", type=int, default=1600)
