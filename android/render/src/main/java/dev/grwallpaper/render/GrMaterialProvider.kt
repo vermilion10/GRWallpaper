@@ -166,7 +166,7 @@ internal class GrMaterialProvider(
         instance.setParameter("environment1", second?.second ?: noEnvironment, environmentSampler)
         instance.setParameter("environmentLod", (first?.first?.skipped ?: 0).toFloat(), lastLevel.toFloat())
         instance.setParameter("lightmapped", if (extras.lightmapped) 1f else 0f)
-        instance.setParameter("rgbm", lightmaps?.scale ?: 1f, lightmaps?.exponent ?: 1f)
+        instance.setParameter("rgbm", lightmaps?.scale ?: 1f, lightmaps?.exponent ?: 1f, MOBILE_LIGHTMAP_LIMIT)
         instance.setParameter("secondLightmapTransform", scaleX, scaleY, offsetX, offsetY)
         instance.setParameter("occlusionAndBloom", extras.float("_AOScale", 1f), extras.float("_BloomFactor"))
         instance.setParameter("cutoff", extras.float("_Cutoff", 0.5f))
@@ -413,6 +413,7 @@ internal class GrMaterialProvider(
         const val CLIP_KEYWORD = "_ALPHACLIP"
         const val INVISIBLE = 0.004f
         const val OUTLINE_WIDTH = 0.0014f
+        const val MOBILE_LIGHTMAP_LIMIT = 4.594793f
         val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
         val FULL = floatArrayOf(1f, 1f, 1f, 1f)
         val IDENTITY_TRANSFORM = List(16) { if (it % 5 == 0) 1f else 0f }

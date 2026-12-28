@@ -7,6 +7,7 @@
 - A hint in the preview when the chosen packs run slowly, with a button that lowers the detail
 - A message that asks for a scene pack when only a character is imported
 - About, updates and problem reports can be opened before any pack is imported
+- Fixed strongly lit surfaces that were too bright, such as the table in The First Spark
 - Fixed white and green blocks that could appear on some devices while no scene was imported
 
 ## 0.2.0

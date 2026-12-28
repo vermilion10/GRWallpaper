@@ -36,7 +36,7 @@ material {
     { type : float4, name : layerMask },
     { type : float, name : glowWrite },
     { type : float4, name : secondLightmapTransform, precision : high },
-    { type : float2, name : rgbm },
+    { type : float3, name : rgbm },
     { type : float, name : lightmapped },
     { type : float, name : plain },
     { type : float, name : sceneState },
@@ -135,7 +135,8 @@ fragment {
 #endif
 
     vec3 decodeLightmap(vec4 texel) {
-        return pow(texel.rgb, vec3(2.2)) * (materialParams.rgbm.x * pow(texel.a, materialParams.rgbm.y));
+        vec3 light = pow(texel.rgb, vec3(2.2)) * (materialParams.rgbm.x * pow(texel.a, materialParams.rgbm.y));
+        return min(light, vec3(materialParams.rgbm.z));
     }
 
     vec4 sampleBakedLight() {
