@@ -57,6 +57,7 @@ internal class StageRenderer(
     private var swapChain: SwapChain? = null
     private var portrait = true
     private var lastFrameNanos = 0L
+    private var frameRefused = false
 
     @Volatile
     private var clip: ClipPlayback? = null
@@ -218,6 +219,7 @@ internal class StageRenderer(
         }
         swapChain = null
         lastFrameNanos = 0L
+        frameRefused = false
     }
 
     fun resize(width: Int, height: Int) {
@@ -234,29 +236,33 @@ internal class StageRenderer(
     }
 
     fun render(frameTimeNanos: Long) {
+        updateLoading()
+        reportDrawn()
+        if (!frameRefused) advance(frameTimeNanos)
+        val target = swapChain ?: return
+        frameRefused = !renderer.beginFrame(target, frameTimeNanos)
+        if (frameRefused) return
+        if (sceneModel == null) {
+            postProcessor.renderBlack(renderer)
+        } else {
+            waterMirror.render(renderer)
+            renderer.render(sceneLayer.view)
+            postProcessor.render(renderer)
+        }
+        renderer.endFrame()
+        watchFirstFrame()
+        watchPace(frameTimeNanos)
+    }
+
+    private fun advance(frameTimeNanos: Long) {
         val elapsed = if (lastFrameNanos == 0L) 0f else (frameTimeNanos - lastFrameNanos) / 1e9f
         val delta = min(elapsed, MAX_FRAME_SECONDS)
         lastFrameNanos = frameTimeNanos
-        updateLoading()
-        reportDrawn()
         restlessSeconds = max(restlessSeconds - delta, 0f)
         val sceneryDelta = if (still && !stateBlend.isMoving) 0f else delta
         if (stateBlend.advance(delta)) updateLook()
         sceneModel?.animate(sceneryDelta, stateBlend.target, sceneLayer.particleCamera)
         updateAnimation(delta)
-        val target = swapChain ?: return
-        if (renderer.beginFrame(target, frameTimeNanos)) {
-            if (sceneModel == null) {
-                postProcessor.renderBlack(renderer)
-            } else {
-                waterMirror.render(renderer)
-                renderer.render(sceneLayer.view)
-                postProcessor.render(renderer)
-            }
-            renderer.endFrame()
-            watchFirstFrame()
-            watchPace(frameTimeNanos)
-        }
     }
 
     fun destroy() {

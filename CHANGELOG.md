@@ -8,6 +8,8 @@
 - A message that asks for a scene pack when only a character is imported
 - About, updates and problem reports can be opened before any pack is imported
 - Fixed strongly lit surfaces that were too bright, such as the table in The First Spark
+- Fixed missing glows and screen details in The First Spark, and smaller missing effects in Behind the Curtain and A Love Story Across Time. Rebuild these packs to include them
+- Fixed a crash that could happen when the device was too busy to draw for a few seconds
 - Fixed white and green blocks that could appear on some devices while no scene was imported
 
 ## 0.2.0
