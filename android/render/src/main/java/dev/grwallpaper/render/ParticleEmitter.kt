@@ -45,12 +45,51 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
     private val radius = cornerRadius()
     private var clock = 0f
     private var pending = 0f
+    private var finished = false
 
     val materialName: String get() = source.material
     val verticesPerParticle: Int get() = corners.size / 3
     val particleLimit: Int get() = source.maxParticles.coerceIn(1, PARTICLE_LIMIT)
 
+    val count: Int get() = particles.size
+    val animation: String? get() = source.animation
+    val node: String? get() = source.node
+    val isLocallyScaled: Boolean get() = source.scaling == SCALE_LOCAL
+    val isEmpty: Boolean get() = particles.isEmpty()
+
     init {
+        orient()
+        if (source.state == null && source.animation == null) warmUp()
+    }
+
+    fun start() {
+        spare += particles
+        particles.clear()
+        clock = -source.delay - START_MARGIN
+        pending = 0f
+        finished = false
+    }
+
+    fun stop() {
+        finished = true
+    }
+
+    fun follow(world: FloatArray, ownScale: FloatArray?) {
+        world.copyInto(matrix)
+        for (index in MIRRORED) matrix[index] = -matrix[index]
+        if (ownScale != null) {
+            repeat(3) { axis ->
+                val at = axis * 4
+                val length = sqrt(matrix[at] * matrix[at] + matrix[at + 1] * matrix[at + 1] + matrix[at + 2] * matrix[at + 2])
+                repeat(3) { matrix[at + it] *= ownScale[axis] / max(length, 1e-6f) }
+            }
+        }
+        orient()
+    }
+
+    fun play(seconds: Float) = advance(seconds, !finished)
+
+    private fun orient() {
         repeat(3) { axis ->
             val x = matrix[axis * 4]
             val y = matrix[axis * 4 + 1]
@@ -66,7 +105,6 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
         } else {
             repeat(3) { gravityLocal[it] = -GRAVITY * rigid[it * 3 + 1] / scale[it] }
         }
-        if (source.state == null) warmUp()
     }
 
     fun settle(state: Int) {
@@ -115,7 +153,25 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
         return cursor
     }
 
+    private fun emitOnce(step: Float) {
+        val previous = clock
+        clock += step
+        if (clock < 0f) return
+        val active = min(clock, source.duration) - max(previous, 0f)
+        if (active > 0f) pending += rate.at(clock / source.duration, random.nextFloat()) * active
+        val fired = previous..clock
+        source.bursts.forEach { burst ->
+            val again = burst.time + source.duration
+            if (burst.time != previous && burst.time in fired) pending += burst.count
+            if (source.loops && again != previous && again in fired) pending += burst.count
+        }
+        release()
+        if (clock < source.duration) return
+        if (source.loops) clock -= source.duration else finished = true
+    }
+
     private fun emit(step: Float) {
+        if (source.animation != null) return emitOnce(step)
         val previous = clock
         clock += step
         pending += rate.at(random.nextFloat(), random.nextFloat()) * step
@@ -126,6 +182,10 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
             if (fires) pending += burst.count
         }
         if (clock >= source.duration) clock -= source.duration
+        release()
+    }
+
+    private fun release() {
         while (pending >= 1f) {
             pending -= 1f
             if (particles.size < source.maxParticles && particles.size < PARTICLE_LIMIT) particles += spawn()
@@ -134,7 +194,7 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
 
     private fun spawn(): Particle {
         val particle = spare.removeLastOrNull() ?: Particle()
-        val time = random.nextFloat()
+        val time = if (source.animation == null) random.nextFloat() else (clock / source.duration).coerceIn(0f, 1f)
         particle.seed = random.nextFloat()
         particle.age = 0f
         particle.life = life.at(time, random.nextFloat()).coerceAtLeast(0.02f)
@@ -368,8 +428,8 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
 
     private fun shapeTransform(): FloatArray {
         val result = FloatArray(16)
-        Matrix.setIdentityM(result, 0)
         val shape = source.shape ?: return result
+        Matrix.setIdentityM(result, 0)
         Matrix.translateM(result, 0, shape.position[0], shape.position[1], shape.position[2])
         Matrix.rotateM(result, 0, shape.rotation[1], 0f, 1f, 0f)
         Matrix.rotateM(result, 0, shape.rotation[0], 1f, 0f, 0f)
@@ -400,6 +460,7 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
         const val FLOATS_PER_VERTEX = 9
 
         private const val GRAVITY = 9.81f
+        private const val START_MARGIN = 1e-4f
         private const val FULL_TURN = 6.2831855f
         private const val DAMPEN_RATE = 30f
         private const val PARTICLE_LIMIT = 200
@@ -413,7 +474,9 @@ internal class ParticleEmitter(private val source: PackEmitter, seed: Int) {
         private const val MODE_STRETCHED = 1
         private const val ALIGN_WORLD = 1
         private const val ALIGN_LOCAL = 2
+        private const val SCALE_LOCAL = 1
         private const val SCALE_SHAPE_ONLY = 2
+        private val MIRRORED = intArrayOf(1, 2, 4, 8, 12)
         private val SEED_STEPS = floatArrayOf(7.31f, 13.7f, 29.3f)
         private val UNIT_SCALE = floatArrayOf(1f, 1f, 1f)
         private val WORLD_AXES = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
@@ -452,6 +515,10 @@ internal class ParticleCamera {
         reach = tan(Math.toRadians(verticalFov / 2.0)).toFloat() * sqrt(1f + aspect * aspect)
     }
 
+    fun seeEverything() {
+        reach = UNLIMITED_REACH
+    }
+
     fun sees(x: Float, y: Float, z: Float, radius: Float): Boolean {
         val dx = x - eye[0]
         val dy = y - eye[1]
@@ -460,5 +527,9 @@ internal class ParticleCamera {
         if (depth < -radius) return false
         val lateral = sqrt(max(dx * dx + dy * dy + dz * dz - depth * depth, 0f))
         return lateral <= max(depth, 0f) * reach + radius * sqrt(1f + reach * reach)
+    }
+
+    private companion object {
+        const val UNLIMITED_REACH = 1000f
     }
 }

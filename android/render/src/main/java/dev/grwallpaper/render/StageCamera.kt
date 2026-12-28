@@ -9,6 +9,7 @@ import kotlin.math.tan
 internal class StageCamera {
     val clipFromWorld = FloatArray(16)
     val eye = FloatArray(3)
+    val particleCamera = ParticleCamera().apply { seeEverything() }
     var near = 0.3f
         private set
     var outlineScale = 1f
@@ -60,6 +61,7 @@ internal class StageCamera {
         val up = lens.up
         val direction = lens.sway(horizontalSway, verticalSway)
         repeat(3) { eye[it] = lens.position[it] }
+        particleCamera.update(eye, direction, up.toFloatArray())
         near = lens.near
         outlineScale = tan(Math.toRadians(lens.fov / 2.0)).toFloat()
         val view = FloatArray(16)

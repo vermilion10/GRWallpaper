@@ -23,6 +23,8 @@ internal class PackModel(
         private set
     var mouth: Mouth? = null
         private set
+    var clipEffects: ClipEffects? = null
+        private set
     private var clock: ClockHands? = null
     val mirroring = surfaces.filterIsInstance<MirroringSurface>()
 
@@ -61,7 +63,9 @@ internal class PackModel(
         scene.addEntities(asset.renderableEntities.filter { it !in hidden }.toIntArray())
         val materials = asset.instance.materialInstances.associateBy { it.name }
         val scratch = ParticleScratch()
-        batches = emitters.groupBy { it.materialName }.mapNotNull { (name, group) ->
+        val (played, constant) = emitters.partition { it.animation != null }
+        if (played.isNotEmpty()) clipEffects = ClipEffects(played, materials, asset, engine)
+        batches = constant.groupBy { it.materialName }.mapNotNull { (name, group) ->
             materials[name]?.let { ParticleBatch(engine, group, it, scratch) }
         }
         batches.forEach {
@@ -74,6 +78,8 @@ internal class PackModel(
         scene.removeEntities(asset.renderableEntities)
         scene.removeEntities(batches.map { it.entity }.toIntArray())
         batches.forEach { it.destroy() }
+        clipEffects?.removeFrom(scene)
+        clipEffects = null
         batches = emptyList()
     }
 

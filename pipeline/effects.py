@@ -4,11 +4,14 @@ import numpy as np
 from UnityPy.helpers.MeshHelper import MeshHandler
 
 SAMPLES = 12
+FINE_SAMPLES = 48
+STEPS_PER_SAMPLE = 40
 BILLBOARD_MODE = 0
 MESH_MODE = 4
 MAX_MESH_TRIANGLES = 160
 MAX_SIMPLIFIED_TRIANGLES = 1000
 FINEST_GRID = 40
+MAX_BURST_CYCLES = 20
 QUAD_CORNERS = ((-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5))
 QUAD_TRIANGLES = ((0, 1, 2), (0, 2, 3))
 
@@ -42,18 +45,37 @@ def evaluate_curve(curve, time):
     return keys[-1]["value"]
 
 
-def sample_curve(curve, scale):
-    return [round(evaluate_curve(curve, i / (SAMPLES - 1)) * scale, 5) for i in range(SAMPLES)]
+def samples_for(times):
+    ordered = sorted(times)
+    gaps = [right - left for left, right in zip(ordered, ordered[1:]) if right - left > 1e-5]
+    return FINE_SAMPLES if gaps and min(gaps) < 1 / (SAMPLES - 1) else SAMPLES
 
 
-def value_range(source):
+def curve_samples(*curves):
+    return max(samples_for([key["time"] for key in curve["m_Curve"]]) for curve in curves)
+
+
+def sample_curve(curve, scale, count):
+    return [round(evaluate_curve(curve, i / (count - 1)) * scale, 5) for i in range(count)]
+
+
+def average_curve(curve, scale, count):
+    steps = (count - 1) * STEPS_PER_SAMPLE
+    values = np.array([evaluate_curve(curve, (i + 0.5) / steps) for i in range(steps)])
+    nearest = (np.arange(steps) + 0.5) / STEPS_PER_SAMPLE
+    bins = np.floor(nearest + 0.5).astype(int)
+    return [round(float(v) * scale, 5) for v in np.bincount(bins, values) / np.bincount(bins)]
+
+
+def value_range(source, sample=sample_curve):
     mode = source["minMaxState"]
     if mode == 0:
         return [[round(source["scalar"], 5)]] * 2
     if mode == 3:
         return [[round(source["minScalar"], 5)], [round(source["scalar"], 5)]]
-    high = sample_curve(source["maxCurve"], source["scalar"])
-    low = sample_curve(source["minCurve"], source["scalar"]) if mode == 2 else high
+    count = curve_samples(source["maxCurve"], *([source["minCurve"]] if mode == 2 else []))
+    high = sample(source["maxCurve"], source["scalar"], count)
+    low = sample(source["minCurve"], source["scalar"], count) if mode == 2 else high
     return [low, high]
 
 
@@ -79,7 +101,15 @@ def gradient_value(keys, time):
     return keys[-1][1]
 
 
-def sample_gradient(gradient, read):
+def gradient_samples(*gradients):
+    return max(
+        samples_for([gradient[f"{kind}time{i}"] / 65535 for i in range(gradient[f"m_Num{name}Keys"])])
+        for gradient in gradients
+        for kind, name in (("c", "Color"), ("a", "Alpha"))
+    )
+
+
+def sample_gradient(gradient, read, count):
     colors = [
         (gradient[f"ctime{i}"] / 65535, read(gradient[f"key{i}"])[:3])
         for i in range(gradient["m_NumColorKeys"])
@@ -89,8 +119,8 @@ def sample_gradient(gradient, read):
         for i in range(gradient["m_NumAlphaKeys"])
     ]
     result = []
-    for i in range(SAMPLES):
-        time = i / (SAMPLES - 1)
+    for i in range(count):
+        time = i / (count - 1)
         result.append([round(v, 5) for v in (*gradient_value(colors, time), *gradient_value(alphas, time))])
     return result
 
@@ -101,8 +131,9 @@ def color_range(source, read):
         return [[read(source["maxColor"])]] * 2
     if mode == 2:
         return [[read(source["minColor"])], [read(source["maxColor"])]]
-    high = sample_gradient(source["maxGradient"], read)
-    return [sample_gradient(source["minGradient"], read) if mode == 3 else high, high]
+    count = gradient_samples(source["maxGradient"], *([source["minGradient"]] if mode == 3 else []))
+    high = sample_gradient(source["maxGradient"], read, count)
+    return [sample_gradient(source["minGradient"], read, count) if mode == 3 else high, high]
 
 
 def vector(source):
@@ -188,6 +219,23 @@ def static_geometry(system, render, mesh_pointer):
     return (positions + np.array(pivot(render))) * np.array(scale), uv, colors * color, triangles
 
 
+def played_emitter(system, render, mesh_pointer):
+    result = emitter(system, render, mesh_pointer)
+    if result is None:
+        return None
+    result["bursts"] = [
+        {"time": round(burst["time"] + repeat * burst["repeatInterval"], 4), "count": round(burst["countCurve"]["scalar"], 3)}
+        for burst in system["EmissionModule"]["m_Bursts"]
+        for repeat in range(min(max(burst["cycleCount"], 1), MAX_BURST_CYCLES))
+    ]
+    result["loops"] = bool(system["looping"])
+    result["delay"] = round(float(np.mean(value_range(system["startDelay"]))), 4)
+    lasting = np.max(result["life"]) if result["loops"] else min(np.max(result["life"]), result["duration"])
+    alive = sum(burst["count"] for burst in result["bursts"]) + np.max(result["rate"]) * lasting
+    result["maxParticles"] = min(result["maxParticles"], math.ceil(alive) + 1)
+    return result if alive > 0 else None
+
+
 def emitter(system, render, mesh_pointer):
     initial = system["InitialModule"]
     emission = system["EmissionModule"]
@@ -253,7 +301,7 @@ def emitter(system, render, mesh_pointer):
         ]
     if system["VelocityModule"]["enabled"]:
         module = system["VelocityModule"]
-        result["velocity"] = [value_range(module[k]) for k in "xyz"]
+        result["velocity"] = [value_range(module[k], average_curve) for k in "xyz"]
         result["velocityInWorld"] = bool(module["inWorldSpace"])
     if system["ClampVelocityModule"]["enabled"]:
         module = system["ClampVelocityModule"]

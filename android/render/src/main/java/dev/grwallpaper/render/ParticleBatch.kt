@@ -52,12 +52,18 @@ internal class ParticleBatch(
 
     fun settle(state: Int) = emitters.forEach { it.settle(state) }
 
-    fun update(seconds: Float, state: Int, camera: ParticleCamera) {
+    fun update(seconds: Float, state: Int, camera: ParticleCamera) = draw(camera) { it.advance(seconds, state) }
+
+    fun play(seconds: Float, camera: ParticleCamera) = draw(camera) { it.play(seconds) }
+
+    val isEmpty: Boolean get() = emitters.all { it.isEmpty }
+
+    private inline fun draw(camera: ParticleCamera, advance: (ParticleEmitter) -> Unit) {
         val limit = capacity * ParticleEmitter.FLOATS_PER_VERTEX
         val values = scratch.atLeast(limit)
         var used = 0
         emitters.forEach { emitter ->
-            emitter.advance(seconds, state)
+            advance(emitter)
             used = emitter.write(values, used, limit, camera)
         }
         val count = used / ParticleEmitter.FLOATS_PER_VERTEX

@@ -894,6 +894,24 @@ class PackBuilder:
             world = np.diag([-1.0, 1.0, -1.0, 1.0]) @ world
         emitter["matrix"] = [round(v, 6) for v in (mirror @ world @ mirror).T.flatten().tolist()]
         self.emitters.append(emitter)
+        meshes.append({"primitives": [self.hidden_triangle(material)]})
+        return {"mesh": len(meshes) - 1}
+
+    def anchor_emitters(self):
+        anchored = [n for n in self.doc["nodes"] if "animation" in n.get("extras", {}).get("emitter", {})]
+        materials = set()
+        for number, node in enumerate(anchored):
+            emitter = node["extras"].pop("emitter")
+            node["name"] = f"emitter{number}"
+            materials.add(emitter["material"])
+            name = self.doc["materials"][emitter["material"]]["name"]
+            self.emitters.append({**emitter, "material": name, "matrix": np.eye(4).flatten().tolist(), "node": node["name"]})
+        if materials:
+            self.doc["meshes"].append({"primitives": [self.hidden_triangle(material) for material in sorted(materials)]})
+            self.doc["nodes"].append({"name": "emitters", "mesh": len(self.doc["meshes"]) - 1})
+            self.doc["scenes"][0]["nodes"].append(len(self.doc["nodes"]) - 1)
+
+    def hidden_triangle(self, material):
         corners = np.array([[0, HIDDEN_HEIGHT, 0], [0.01, HIDDEN_HEIGHT, 0], [0, HIDDEN_HEIGHT, 0.01]], dtype=np.float64)
         attributes = {
             "POSITION": self.append_floats(corners),
@@ -901,8 +919,12 @@ class PackBuilder:
             "COLOR_0": self.append_floats(np.zeros((3, 4))),
         }
         self.doc["accessors"][attributes["POSITION"]].update(min=corners.min(0).tolist(), max=corners.max(0).tolist())
-        meshes.append({"primitives": [{"attributes": attributes, "material": material}]})
-        return {"mesh": len(meshes) - 1}
+        return {"attributes": attributes, "material": material}
+
+    def write_emitters(self, manifest):
+        if self.emitters:
+            manifest["effects"] = "effects.json"
+            (self.staging / "effects.json").write_text(json.dumps(self.emitters, separators=(",", ":")), encoding="utf-8")
 
     def light_as_effect(self, material):
         extras = material["extras"]
@@ -1365,9 +1387,7 @@ def build_scene(args):
             "reflections": reflections,
             "music": music,
         }
-        if builder.emitters:
-            manifest["effects"] = "effects.json"
-            (staging / "effects.json").write_text(json.dumps(builder.emitters, separators=(",", ":")), encoding="utf-8")
+        builder.write_emitters(manifest)
         output = write_pack(staging, manifest, pathlib.Path(args.output) / f"scene-{args.scene_id}.grpack")
     return output, manifest
 
@@ -1598,6 +1618,9 @@ def build_character(args):
         exported = builder.doc["scenes"][0].get("extras", {})
         prefab = exported.get("source", "")
         placements = character_placements(args.tables, args.character_id, pathlib.PurePosixPath(prefab).stem)
+        for node in builder.doc["nodes"]:
+            if "emitter" in node.get("extras", {}):
+                builder.light_as_effect(builder.doc["materials"][node["extras"]["emitter"]["material"]])
         builder.assign_material_textures()
         builder.mark_rims()
         builder.separate_color_and_data()
@@ -1607,6 +1630,7 @@ def build_character(args):
         parts = builder.separate_parts(shown)
         builder.assign_channels()
         layers = builder.add_layers()
+        builder.anchor_emitters()
         builder.drop_unused()
         model = builder.pack_model(CHARACTER_GEOMETRY_FLAGS, ["-tu", *CHARACTER_TEXTURE_LIMITS])
         thumb = builder.thumbnail(args.thumb)
@@ -1642,6 +1666,7 @@ def build_character(args):
             "springs": exported.get("springs"),
             "props": [*(exported.get("props") or []), *parts],
         }
+        builder.write_emitters(manifest)
         output = write_pack(staging, manifest, pathlib.Path(args.output) / f"character-{pack_id}.grpack")
     print(f"{layers} outline and sparkle primitive(s) added", file=sys.stderr)
     if missing_voices:

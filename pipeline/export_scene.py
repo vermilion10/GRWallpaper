@@ -569,10 +569,10 @@ class SceneExporter:
             extras["stateValues"] = states
         mesh_pointer = getattr(data, "m_Mesh", None)
         try:
-            if effects.is_static(system, render):
+            if effects.is_static(system, render) and self.keeps_shape(material):
                 node["mesh"] = self.add_effect_mesh(name, effects.static_geometry(system, render, mesh_pointer), material)
                 return
-            description = effects.emitter(system, render, mesh_pointer)
+            description = self.describe_particles(system, render, mesh_pointer)
         except Exception as error:
             print(f"particles on {name}: {error}", file=sys.stderr)
             description = None
@@ -580,6 +580,12 @@ class SceneExporter:
             self.skipped["particles"] += 1
             return
         extras["emitter"] = {"material": material, **description}
+
+    def keeps_shape(self, material):
+        return True
+
+    def describe_particles(self, system, render, mesh_pointer):
+        return effects.emitter(system, render, mesh_pointer)
 
     def add_effect_mesh(self, name, geometry, material):
         positions, uv, colors, triangles = geometry

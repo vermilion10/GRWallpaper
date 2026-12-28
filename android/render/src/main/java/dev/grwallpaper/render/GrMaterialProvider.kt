@@ -38,6 +38,8 @@ internal class GrMaterialProvider(
         TextureSampler.WrapMode.CLAMP_TO_EDGE,
     )
 
+    var onStage = false
+
     fun takeCreated(): List<SurfaceMaterial> = created.toList().also { created.clear() }
 
     fun takeUsed(): List<Material> = used.toList().also { used.clear() }
@@ -117,7 +119,7 @@ internal class GrMaterialProvider(
         extras.shader == "XAudioSpectrum/Bars" -> "spectrum"
         extras.shader == "XCharacter/Outline" -> "outline"
         extras.shader == "XEffect/Effect" -> {
-            val family = if (extras.rimmed) "effect_rim" else "effect"
+            val family = if (extras.rimmed) "effect_rim" else if (onStage) "effect_stage" else "effect"
             if (extras.float("_DstBlend") == 1f) "${family}_add" else "${family}_blend"
         }
         extras.shader == "XCharacter/CharacterSparkle" -> "sparkle"
@@ -233,7 +235,7 @@ internal class GrMaterialProvider(
     private fun configureEffect(instance: MaterialInstance, extras: MaterialExtras, key: MaterialKey) {
         EFFECT_MATRICES.forEach { instance.setMatrix(it, IDENTITY) }
         EFFECT_MAPS.forEach { instance.setParameter(it, white, sampler) }
-        created += EffectSurface(instance, extras, key)
+        created += EffectSurface(instance, extras, key, staged = onStage && !extras.rimmed)
     }
 
     private fun configureProp(instance: MaterialInstance, extras: MaterialExtras, spectral: Boolean) {

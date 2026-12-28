@@ -1,0 +1,86 @@
+package dev.grwallpaper.render
+
+import dev.grwallpaper.packs.PackBurst
+import dev.grwallpaper.packs.PackEmitter
+import dev.grwallpaper.packs.PackParticleRender
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ParticleEmitterTest {
+    private val one = listOf(listOf(1f), listOf(1f))
+    private val zero = listOf(listOf(0f), listOf(0f))
+    private val white = listOf(listOf(listOf(1f, 1f, 1f, 1f)), listOf(listOf(1f, 1f, 1f, 1f)))
+
+    private fun emitter(loops: Boolean = false, delay: Float = 0f) = ParticleEmitter(
+        PackEmitter(
+            material = "spark",
+            matrix = List(16) { if (it % 5 == 0) 1f else 0f },
+            duration = 1f,
+            animation = "Wave",
+            loops = loops,
+            delay = delay,
+            maxParticles = 50,
+            life = one,
+            startSpeed = zero,
+            size = one,
+            rotation = listOf(zero, zero, zero),
+            color = white,
+            gravity = zero,
+            rate = zero,
+            bursts = listOf(PackBurst(0f, 5f), PackBurst(0.5f, 3f)),
+            render = PackParticleRender(),
+        ),
+        1,
+    )
+
+    private fun ParticleEmitter.run(seconds: Float) = repeat((seconds / STEP).toInt()) { play(STEP) }
+
+    @Test
+    fun startsEmpty() = assertTrue(emitter().isEmpty)
+
+    @Test
+    fun waitsForItsDelay() {
+        val emitter = emitter(delay = 2f)
+        emitter.start()
+        emitter.run(1.75f)
+        assertEquals(0, emitter.count)
+        emitter.run(0.5f)
+        assertEquals(5, emitter.count)
+    }
+
+    @Test
+    fun firesEachBurstOnceAndEnds() {
+        val emitter = emitter()
+        emitter.start()
+        emitter.run(0.75f)
+        assertEquals(8, emitter.count)
+        emitter.run(3f)
+        assertEquals(0, emitter.count)
+    }
+
+    @Test
+    fun repeatsWhenLoopingUntilStopped() {
+        val emitter = emitter(loops = true)
+        emitter.start()
+        emitter.run(5.75f)
+        assertTrue(emitter.count > 0)
+        emitter.stop()
+        emitter.run(2f)
+        assertEquals(0, emitter.count)
+    }
+
+    @Test
+    fun startsAgainFromTheBeginning() {
+        val emitter = emitter()
+        emitter.start()
+        emitter.run(4f)
+        emitter.start()
+        emitter.run(0.25f)
+        assertEquals(5, emitter.count)
+    }
+
+    private companion object {
+        const val STEP = 0.0625f
+    }
+}

@@ -50,12 +50,24 @@ material {
     { type : float4, name : rimColor },
     { type : float4, name : rimShape },
     { type : float2, name : rimFade },
+    { type : mat4, name : clipFromStage, precision : high },
+    { type : float4, name : stageEye, precision : high },
     { type : sampler2d, name : baseColorMap },
     { type : sampler2d, name : normalMap },
     { type : sampler2d, name : metallicRoughnessMap },
     { type : sampler2d, name : emissiveMap },
     { type : sampler2d, name : occlusionMap }
     ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+#if ${STAGE}
+        highp vec4 clip = materialParams.clipFromStage * (getUserWorldFromWorldMatrix() * material.worldPosition);
+        clip.z = 0.5 * clip.w + 0.5 * materialParams.stageEye.w;
+        material.worldPosition = getWorldFromClipMatrix() * clip;
+#endif
+    }
 }
 
 fragment {
@@ -117,6 +129,9 @@ fragment {
             color.rgb = mix(color.rgb, remapped, materialParams.mainRemap.z);
         }
         color.a = saturate(dot(color, materialParams.alphaSelector));
+#if ${STAGE}
+        color.a = max(color.a - 0.01, 0.0) / 0.99;
+#endif
         color *= materialParams.mainColor;
 
         if (materialParams.features.y > 0.0) {
@@ -160,6 +175,9 @@ fragment {
             alpha *= 1.0 - gone;
         }
 
+#if ${STAGE}
+        color.rgb *= min(1.0, 1.5 / max(max(color.r, max(color.g, color.b)), 0.001));
+#endif
         highp float distanceToCamera = dot(getWorldPosition() - getWorldCameraPosition(), -getWorldFromViewMatrix()[2].xyz);
         float far = saturate((distanceToCamera - materialParams.distanceFogRange.x) * materialParams.distanceFogRange.y);
         color.rgb = mix(color.rgb, materialParams.distanceFogColor.rgb, far * materialParams.distanceFogColor.a);

@@ -8,13 +8,14 @@ internal class EffectSurface(
     private val instance: MaterialInstance,
     private val extras: MaterialExtras,
     key: MaterialKey,
+    private val staged: Boolean,
 ) : SurfaceMaterial {
     private val hasFlow = key.hasNormalTexture && "_FLOWMAP" in extras.keywords
     private val hasSecond = key.hasEmissiveTexture && "_SECOND_TEX" in extras.keywords
     private val hasMask = key.hasMetallicRoughnessTexture && "_MASKUV0" in extras.keywords
     private val hasDissolve = key.hasOcclusionTexture && "_DISSOLUTION" in extras.keywords
     private val dissolvesByVertex = hasDissolve && "_VERTEX_ALPHA_OFF" !in extras.keywords
-    private val foggy = "_ADDITIVE_ON" !in extras.keywords
+    private val foggy = !staged && "_ADDITIVE_ON" !in extras.keywords
     private val scrolls = SCROLLED.mapNotNull { (texture, parameter) ->
         extras.scroll(texture)?.takeIf { (x, y) -> x != 0f || y != 0f }
             ?.let { Scroll(parameter, extras.transform(texture), it) }
@@ -55,6 +56,10 @@ internal class EffectSurface(
             if ("_VERTEX_RGB_OFF" in extras.keywords) 0f else 1f,
             if (dissolvesByVertex || "_VERTEX_ALPHA_OFF" in extras.keywords) 0f else 1f,
         )
+    }
+
+    override fun project(camera: StageCamera) {
+        if (staged) instance.setStage(camera)
     }
 
     private fun applyRim(blend: Float) {

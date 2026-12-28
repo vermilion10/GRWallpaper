@@ -360,7 +360,7 @@ internal fun MaterialInstance.setChannels(name: String, value: (Int) -> FloatArr
     setParameter(name, MaterialInstance.FloatElement.FLOAT4, values, 0, 4)
 }
 
-private fun MaterialInstance.setStage(camera: StageCamera) {
+internal fun MaterialInstance.setStage(camera: StageCamera) {
     setParameter("clipFromStage", MaterialInstance.FloatElement.MAT4, camera.clipFromWorld, 0, 1)
     setVector("stageEye", camera.eye, camera.near)
 }

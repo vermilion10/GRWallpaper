@@ -91,7 +91,7 @@ internal class StageRenderer(
 
     val needsFrame: Boolean
         get() = !still || restlessSeconds > 0f || isReacting || loading != null || queue.isNotEmpty() ||
-            undrawn.isNotEmpty() || firstFrame != null || stateBlend.isMoving
+            characterModel?.clipEffects?.isPlaying == true || undrawn.isNotEmpty() || firstFrame != null || stateBlend.isMoving
 
     var breeze = false
         set(value) {
@@ -281,6 +281,7 @@ internal class StageRenderer(
         }
         val emitters = pack.effects.mapIndexed { index, emitter -> ParticleEmitter(emitter, index) }
         val lut = manifest.postProcess?.lut?.let { imageTexture(engine, pack.images.getValue(it)) }
+        provider.onStage = manifest.type == PackType.CHARACTER
         val limit = if (manifest.type == PackType.CHARACTER) textureLimit().also { characterLimit = it } else Int.MAX_VALUE
         val created = withTrimmedTextures(pack.model, limit) { assetLoader.createAsset(pack.model) }
         val asset = checkNotNull(created) { "${manifest.name} is not a valid model" }
@@ -384,6 +385,7 @@ internal class StageRenderer(
         model.props?.show(sceneLayer.scene, clip?.name ?: model.manifest.animations.idle, active?.time ?: 0f)
         springs?.simulate(delta)
         animator.updateBoneMatrices()
+        model.clipEffects?.update(sceneLayer.scene, clip, clip?.name, delta, stageCamera.particleCamera)
         model.surfaces.forEach { it.animate(delta) }
         val transforms = engine.transformManager
         model.faces.forEach { (surface, joint) ->

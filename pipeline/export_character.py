@@ -13,6 +13,7 @@ import zlib
 import numpy as np
 import UnityPy
 
+import effects
 import scene_state
 from clips import ClipSampler
 from export_scene import ARRAY_BUFFER, SceneExporter, key_of
@@ -20,6 +21,8 @@ from springs import CHAIN_SCRIPT, COLLIDER_SCRIPT, describe_chain, describe_coll
 
 TRANSFORM_CLASS = 4
 EFFECT_SHADERS = "XEffect/"
+PARTICLE_SHADERS = ("XEffect/Effect", "XEffect/EffectNoBatching")
+LIT_SHADERS = "XCharacter/"
 RIM_KEYWORD = "_RIM"
 SKINNED_MESH_RENDERER_CLASS = 137
 FACE_SHADOW_KEYWORD = "_SHADOW_OBJECT_SPACE_NORMAL_MAP"
@@ -61,6 +64,8 @@ class CharacterExporter(SceneExporter):
         self.game_objects = []
         self.pending_skins = []
         self.prop_materials = {}
+        self.particle_materials = {}
+        self.attaching = False
         self.skipped_bindings = 0
 
     def export_node(self, game_object_reader):
@@ -76,6 +81,13 @@ class CharacterExporter(SceneExporter):
                 elif component.type.name == "MonoBehaviour":
                     self.load_glow_flow(component, node["mesh"])
         return index
+
+    def keeps_shape(self, material):
+        return not self.attaching or self.is_solid_material(material, True)
+
+    def describe_particles(self, system, render, mesh_pointer):
+        describe = effects.played_emitter if self.attaching else effects.emitter
+        return describe(system, render, mesh_pointer)
 
     def load_glow_flow(self, component, mesh):
         name, flow = self.script_name(component)
@@ -296,11 +308,16 @@ class CharacterExporter(SceneExporter):
             raise SystemExit(f"No node named {case}")
         first_node = len(nodes)
         materials = self.gltf.doc["materials"]
+        self.attaching = True
         nodes[parent].setdefault("children", []).append(self.export_node(prefab))
+        self.attaching = False
         used = set()
+        emitting = self.keep_emitters(nodes[parent]["children"][-1], clip_name)
         for index in self.subtree(nodes[parent]["children"][-1]):
             node = nodes[index]
             extras = node.pop("extras", {})
+            if index in emitting:
+                node["extras"] = {"emitter": emitting[index]}
             if "mesh" not in node or not self.is_solid(node, extras, bool(clip_name)):
                 node.pop("mesh", None)
                 continue
@@ -310,7 +327,29 @@ class CharacterExporter(SceneExporter):
         self.pending_skins = [(i, r) for i, r in self.pending_skins if i < first_node or "mesh" in nodes[i]]
         for index in used if clip_name else ():
             materials[index]["extras"]["prop"] = True
-        return {"animation": clip_name, "needle": needle, "first": first_node, "materials": sorted(used)}
+        return {"animation": clip_name, "needle": needle, "first": first_node, "materials": sorted(used), "emits": bool(emitting)}
+
+    def keep_emitters(self, index, clip_name):
+        node = self.gltf.doc["nodes"][index]
+        extras = node.get("extras", {})
+        if not clip_name or extras.get("active") is False:
+            return {}
+        kept = {}
+        for child in node.get("children", []):
+            kept.update(self.keep_emitters(child, clip_name))
+        emitter = extras.get("emitter")
+        if emitter:
+            shader = self.gltf.doc["materials"][emitter["material"]]["extras"]["shader"]
+            if shader in PARTICLE_SHADERS or LIT_SHADERS in shader:
+                kept[index] = {**emitter, "animation": clip_name, "material": self.particle_material(emitter["material"])}
+        return kept
+
+    def particle_material(self, source):
+        materials = self.gltf.doc["materials"]
+        if source not in self.particle_materials:
+            self.particle_materials[source] = len(materials)
+            materials.append({**copy.deepcopy(materials[source]), "name": f"{materials[source]['name']}Particles{source}"})
+        return self.particle_materials[source]
 
     def separate_prop_materials(self, used, first_node):
         nodes, meshes, materials = (self.gltf.doc[key] for key in ("nodes", "meshes", "materials"))
@@ -336,15 +375,16 @@ class CharacterExporter(SceneExporter):
     def is_solid(self, node, extras, allow_effects):
         if extras.get("active") is False or extras.get("rendererEnabled") is False or "particles" in extras:
             return False
-        for primitive in self.gltf.doc["meshes"][node["mesh"]]["primitives"]:
-            source = self.gltf.doc["materials"][primitive["material"]] if "material" in primitive else {}
-            material = source.get("extras", {})
-            glows = any(RIM_KEYWORD in keyword for keyword in material.get("keywords", []))
-            textured = "baseColorTexture" in source.get("pbrMetallicRoughness", {})
-            covers = textured and material.get("floats", {}).get("_ZWrite") == 1
-            if EFFECT_SHADERS in material.get("shader", EFFECT_SHADERS) and not (allow_effects and (glows or covers)):
-                return False
-        return True
+        primitives = self.gltf.doc["meshes"][node["mesh"]]["primitives"]
+        return all(self.is_solid_material(primitive.get("material"), allow_effects) for primitive in primitives)
+
+    def is_solid_material(self, index, allow_effects):
+        source = self.gltf.doc["materials"][index] if index is not None else {}
+        material = source.get("extras", {})
+        glows = any(RIM_KEYWORD in keyword for keyword in material.get("keywords", []))
+        textured = "baseColorTexture" in source.get("pbrMetallicRoughness", {})
+        covers = textured and material.get("floats", {}).get("_ZWrite") == 1
+        return EFFECT_SHADERS not in material.get("shader", EFFECT_SHADERS) or (allow_effects and (glows or covers))
 
     def subtree(self, index):
         yield index
@@ -406,8 +446,11 @@ class CharacterExporter(SceneExporter):
             clip = reader.read()
             if self.export_clip(clip, nodes_by_hash, frame_rate):
                 exported.append(clip.m_Name)
-        shown = [effect for effect in attached if effect["materials"] and effect["animation"] in exported]
-        props = [self.animate_effect(effect, frame_rate) for effect in shown]
+        shown = [e for e in attached if (e["materials"] or e["emits"]) and e["animation"] in exported]
+        props = [prop for prop in [self.animate_effect(effect, frame_rate) for effect in shown] if prop["materials"]]
+        for node in self.gltf.doc["nodes"]:
+            if node.get("extras", {}).get("emitter", {}).get("animation", exported[0]) not in exported:
+                del node["extras"]["emitter"]
         springs = self.export_springs()
         self.gltf.doc["scenes"][0]["extras"] = {"source": prefab_path, "springs": springs, "props": props}
         self.gltf.write(self.out_dir, name)
