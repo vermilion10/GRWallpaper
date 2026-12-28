@@ -2,6 +2,7 @@ package dev.grwallpaper.render
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,5 +39,47 @@ class MaterialExtrasTest {
             """{"shader":"XEffect/Effect","transforms":{"_MainTex":[2,2,0,0]},"textureTransforms":{"_MainTex":[4,4,0,0]}}""",
         )
         assertArrayEquals(floatArrayOf(2f, 2f, 0f, 0f), extras.transform("_MainTex"), 0f)
+    }
+
+    private fun layer(queue: Int, depth: Int, keyword: String) = MaterialExtras.parse(
+        """{"renderQueue":$queue,"keywords":["$keyword"],"floats":{"_ZWrite":$depth}}""",
+    )
+
+    @Test
+    fun layersThatWriteDepthFollowTheOrderOfTheirPack() {
+        val ice = layer(3001, 1, "_ALPHABLEND_ON").drawOrder
+        val fade = layer(3118, 1, "_ALPHABLEND_ON").drawOrder
+        assertTrue(ice != null && fade != null && ice < fade)
+    }
+
+    @Test
+    fun baseLayersComeBeforeTheLayersOnTopOfThem() {
+        val base = layer(2000, 1, "_ALPHABLEND_ON").drawOrder
+        val top = layer(3000, 1, "_ALPHABLEND_ON").drawOrder
+        assertTrue(base != null && top != null && base < top)
+    }
+
+    @Test
+    fun otherSurfacesHaveNoFixedOrder() {
+        assertNull(layer(3001, 0, "_ALPHABLEND_ON").drawOrder)
+        assertNull(layer(3020, 1, "_PBR").drawOrder)
+        assertNull(MaterialExtras.parse("""{"keywords":["_ALPHABLEND_ON"],"floats":{"_ZWrite":1}}""").drawOrder)
+    }
+
+    @Test
+    fun insideOfClothIsRecognised() {
+        fun cloth(cull: String) = MaterialExtras.parse("""{"shader":"XCharacter/Char","floats":{$cull}}""").showsOnlyInside
+        assertTrue(cloth(""""_Cull":1"""))
+        assertFalse(cloth(""""_Cull":2"""))
+        assertFalse(cloth(""""_Cull":0"""))
+        assertFalse(cloth(""))
+    }
+
+    @Test
+    fun innerLayerKeepsItsTransform() {
+        val extras = MaterialExtras.parse("""{"innerLayer":true,"textureTransforms":{"_ADDParallaxTex":[4,2,0.6,0]}}""")
+        assertTrue(extras.hasInnerLayer)
+        assertArrayEquals(floatArrayOf(4f, 2f, 0.6f, 0f), extras.innerLayerTransform, 0f)
+        assertFalse(MaterialExtras.parse("{}").hasInnerLayer)
     }
 }

@@ -13,6 +13,8 @@
 - Fixed gaps in patterned ornaments on some outfits
 - Fixed the scale of the patterns in character effects
 - Fixed missing glowing layers on some outfits, and missing halos around glowing ornaments. Rebuild your character packs to include them, and update the app before you import the new packs
+- Fixed missing veils, skirt linings and coat tails that are seen from the inside
+- Fixed sheer and icy layers of outfits that hid what is behind them, second patterns that were placed wrongly on cloth, and shine that covered whole hairstyles. Rebuild your character packs to include all of these
 - Fixed a crash that could happen when the device was too busy to draw for a few seconds
 - Fixed white and green blocks that could appear on some devices while no scene was imported
 

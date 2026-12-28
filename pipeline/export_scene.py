@@ -343,6 +343,8 @@ class SceneExporter:
             "floats": {k: round(float(v), 6) for k, v in floats.items()},
             "colors": {k: [round(c.r, 6), round(c.g, 6), round(c.b, 6), round(c.a, 6)] for k, c in colors.items()},
         }
+        if (getattr(material, "m_CustomRenderQueue", -1) or -1) > 0:
+            gltf_material["extras"]["renderQueue"] = material.m_CustomRenderQueue
         reflection = envs.get("_CubeMap")
         if "_CUSTOM_CUBETEX" in keywords and reflection is not None and reflection.m_Texture:
             try:

@@ -145,6 +145,9 @@ EMISSION_PICTURE_KEYWORD = "_EMISSION_ADVANTAGE"
 SCENE_COLORS = ("_EmissionFlowSpeed", "_SnowMaskST", "_SnowWorldUvOffset", "_EmissionColor", "_SpecularColor", "_CubemapColor", "_BloomModColor", "_Wind_Dir")
 INDEX_TYPES = {5121: "<u1", 5123: "<u2", 5125: "<u4"}
 CHANNEL_KEYWORDS = {"_MUTLI_CHANEL_SKIN", "_MUTLI_CHANEL_SHADOW_COLOR"}
+SECOND_UV_PICTURES = {"_MASK_UV2", "_ALBEDO_DETAIL"}
+INNER_LAYER_KEYWORD = "_USE_PARALLAX"
+INNER_LAYER_TEXTURE = "_ADDParallaxTex"
 DETAIL_TEXTURES = ("_PBRMask", "_DetailMap")
 GLASS_PANE_KEYWORD = "_XTRANSPARENT_PARALLAX"
 GLOW_FLOW_KEYWORD = "_USE_EMISSION_FLOWING"
@@ -290,7 +293,9 @@ class PackBuilder:
                 material["extras"]["emissionPicture"] = True
             if "XCharacter/Character-" in material["extras"].get("shader", ""):
                 self.assign_character_textures(material, textures, ramp)
-            elif material["extras"].get("shader") == CLOTH_EFFECT_SHADER and "_PBR" in material["extras"]["keywords"]:
+            elif material["extras"].get("shader") == CLOTH_EFFECT_SHADER and (
+                "_PBR" in material["extras"]["keywords"] or FADING_KEYWORDS <= set(material["extras"]["keywords"])
+            ):
                 if "baseColorTexture" not in pbr and "_Effect_MainTex" in textures:
                     pbr["baseColorTexture"] = {"index": textures["_Effect_MainTex"]}
                 self.assign_character_textures(material, textures, ramp)
@@ -324,9 +329,17 @@ class PackBuilder:
             if transform:
                 material["extras"]["transforms"] = {GLOW_FLOW_TEXTURE: transform}
             material["extras"]["scroll"] = {GLOW_FLOW_TEXTURE: material["extras"].get("glowFlow", [0, 0])}
+        elif INNER_LAYER_KEYWORD in material["extras"]["keywords"] and INNER_LAYER_TEXTURE in textures:
+            coat = material.setdefault("extensions", {}).setdefault("KHR_materials_clearcoat", {"clearcoatFactor": 1})
+            coat["clearcoatRoughnessTexture"] = {"index": textures[INNER_LAYER_TEXTURE]}
+            coat["clearcoatRoughnessFactor"] = 1
+            self.use_extension("KHR_materials_clearcoat")
+            material["extras"]["innerLayer"] = True
         if SECOND_UV_KEYWORDS & set(material["extras"]["keywords"]):
             material["pbrMetallicRoughness"]["baseColorTexture"]["texCoord"] = 0
             slot = material.get("emissiveTexture") or material["pbrMetallicRoughness"].get("metallicRoughnessTexture")
+            if slot is None:
+                slot = material.setdefault("occlusionTexture", dict(material["pbrMetallicRoughness"]["baseColorTexture"]))
             slot["texCoord"] = 1
 
     def assign_overlay(self, material, textures, matcap):
@@ -353,9 +366,20 @@ class PackBuilder:
                 attributes = dict(primitive["attributes"])
                 channels = attributes.pop("TEXCOORD_2", None)
                 third = attributes.pop("TEXCOORD_3", None)
-                keywords = self.doc["materials"][primitive["material"]]["extras"].get("keywords", [])
-                if channels is not None and CHANNEL_KEYWORDS & set(keywords):
-                    attributes["TEXCOORD_1"] = channels
+                extras = self.doc["materials"][primitive["material"]]["extras"]
+                keywords = extras.get("keywords", [])
+                if CHANNEL_KEYWORDS & set(keywords):
+                    count = self.doc["accessors"][attributes["POSITION"]]["count"]
+                    values = np.zeros((count, 2)) if channels is None else self.read_floats(channels, 2)
+                    if SECOND_UV_PICTURES & set(keywords):
+                        color = np.ones((count, 4))
+                        if "COLOR_0" in attributes:
+                            color = self.read_floats(attributes["COLOR_0"], 4).copy()
+                        color[:, 1:3] = (np.clip(np.ceil(values * 4) - 1, 0, 3) + 0.5) / 4
+                        attributes["COLOR_0"] = self.append_floats(color)
+                        extras["channelsInColor"] = True
+                    else:
+                        attributes["TEXCOORD_1"] = channels if channels is not None else self.append_floats(values)
                 if third is not None and "_CHARACTER_DISSOLUTION_UV3" in keywords:
                     attributes["TEXCOORD_1"] = third
                 primitive["attributes"] = attributes

@@ -152,6 +152,8 @@ internal class OutlineSurface(private val instance: MaterialInstance, private va
 
 internal class ToonSurface(private val instance: MaterialInstance, extras: MaterialExtras) : SurfaceMaterial {
     val facing = extras.facing.takeIf { extras.isDetailedCharacter }
+    val drawOrder = extras.drawOrder
+    val materialName: String get() = instance.name
     private val detailed = extras.isDetailedCharacter
     private val shadowChannels = "_MUTLI_CHANEL_SHADOW_COLOR" in extras.keywords
     private val names = listOf("litColor", "firstShadowColor", "secondShadowColor")

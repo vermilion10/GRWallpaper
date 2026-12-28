@@ -78,11 +78,23 @@ internal class PackModel(
         scene.addEntities(batches.map { it.entity }.toIntArray())
     }
 
-    private fun layerPasses(renderables: RenderableManager) = asset.renderableEntities.map(renderables::getInstance).forEach { renderable ->
-        repeat(renderables.getPrimitiveCount(renderable)) {
-            val name = renderables.getMaterialInstanceAt(renderable, it).name
-            if (name.endsWith(LATER_PASS)) renderables.setBlendOrderAt(renderable, it, 1)
-            if (name.endsWith(GLOW_PASS)) renderables.setBlendOrderAt(renderable, it, 2)
+    private fun layerPasses(renderables: RenderableManager) {
+        val orders = surfaces.filterIsInstance<ToonSurface>().mapNotNull { surface -> surface.drawOrder?.let { surface.materialName to it } }.toMap()
+        val worn = manifest.props.filter { it.animation == PackManifest.BRACELET }.flatMap { it.materials }.toSet()
+        asset.renderableEntities.map(renderables::getInstance).forEach { renderable ->
+            val names = List(renderables.getPrimitiveCount(renderable)) { renderables.getMaterialInstanceAt(renderable, it).name }
+            val first = names.mapNotNull(orders::get).maxOrNull()
+            names.forEachIndexed { index, name ->
+                val pass = if (name.endsWith(GLOW_PASS)) 2 else if (name.endsWith(LATER_PASS)) 1 else 0
+                if (first != null) {
+                    val order = orders[name]?.takeIf { pass == 0 } ?: first
+                    renderables.setBlendOrderAt(renderable, index, order * PASSES + pass)
+                    renderables.setGlobalBlendOrderEnabledAt(renderable, index, true)
+                } else if (pass > 0) {
+                    renderables.setBlendOrderAt(renderable, index, pass)
+                }
+            }
+            if (names.any(worn::contains)) renderables.setPriority(renderable, WORN_PRIORITY)
         }
     }
 
@@ -130,6 +142,8 @@ internal class PackModel(
 
     private companion object {
         const val WATER_PRIORITY = 3
+        const val WORN_PRIORITY = 5
+        const val PASSES = 4
         const val SKINNED = "skinned"
         const val LATER_PASS = "Pass"
         const val GLOW_PASS = "Glow"

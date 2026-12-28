@@ -54,6 +54,14 @@ internal class MaterialExtras private constructor(source: JsonObject) {
     val isProp = source.primitive("prop")?.booleanOrNull ?: false
     val facing = source.primitive("facing")?.contentOrNull
     val overlay = source.primitive("overlay")?.contentOrNull
+    private val renderQueue = source.primitive("renderQueue")?.contentOrNull?.toIntOrNull() ?: 0
+    val drawOrder = (renderQueue - FIRST_QUEUE).takeIf { it >= 0 && float("_ZWrite") > 0.5f && "_ALPHABLEND_ON" in keywords }
+    val showsOnlyInside = float("_Cull", 2f) == 1f
+    val channelsInColor = source.primitive("channelsInColor")?.booleanOrNull ?: false
+    val hasInnerLayer = source.primitive("innerLayer")?.booleanOrNull ?: false
+    val innerLayerTransform =
+        source.child("textureTransforms").list("_ADDParallaxTex").floats().takeIf { it.size == 4 }?.toFloatArray()
+            ?: identityTransform.toFloatArray()
     val isDetailedCharacter = overlay != null || keywords.any { it in DETAIL_KEYWORDS }
     val fadesAtEdges = "_USE_UV_INTENSITY_MASK" in keywords && float("_UVIntensityMaskApplyDissolve") > 0f
     val fadeWeights = vector("_UVIntensityMaskApplyDissolveParam", FloatArray(4))
@@ -115,6 +123,7 @@ internal class MaterialExtras private constructor(source: JsonObject) {
     fun scroll(texture: String): List<Float>? = scrolls.list(texture).floats().takeIf { it.size == 2 }
 
     companion object {
+        private const val FIRST_QUEUE = 2000
         private val DETAIL_KEYWORDS = setOf(
             "_PBR",
             "_SKIN_VERTEX_COLOR",

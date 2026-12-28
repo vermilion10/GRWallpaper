@@ -79,6 +79,9 @@ internal class GrMaterialProvider(
         if (key.doubleSided && (name.startsWith("scene") || name.startsWith("toon"))) {
             if (name.startsWith("toon")) instance.setDoubleSided(true)
             instance.setCullingMode(Material.CullingMode.NONE)
+        } else if (parsed.showsOnlyInside && name.startsWith("toon")) {
+            instance.setDoubleSided(true)
+            instance.setCullingMode(Material.CullingMode.FRONT)
         }
         return instance
     }
@@ -130,7 +133,7 @@ internal class GrMaterialProvider(
         }
         extras.shader == "XCharacter/CharacterSparkle" -> "sparkle"
         "XCharacter" in extras.shader -> {
-            val variant = if (extras.isDetailedCharacter) "toon_detailed" else "toon"
+            val variant = if (extras.hasInnerLayer) "toon_inner" else if (extras.isDetailedCharacter) "toon_detailed" else "toon"
             when {
                 key.alphaMode == ALPHA_BLEND -> "${variant}_blend"
                 CLIP_KEYWORD in extras.keywords -> "${variant}_masked"
@@ -347,8 +350,40 @@ internal class GrMaterialProvider(
             extras.float("_MatCapIntensity", 1f),
             if (extras.float("_MapCapAlphaUseMask") > 0.5f) 1f else 0f,
         )
+        instance.setParameter(
+            "placement",
+            if (extras.channelsInColor) 1f else 0f,
+            use("_CHARACTER_DISSOLUTION_UV3"),
+            if (extras.hasInnerLayer) 1f else 0f,
+        )
+        if (extras.hasInnerLayer) configureInnerLayer(instance, extras)
         instance.setVector("faceAhead", floatArrayOf(0f, 1f, 0f))
         instance.setVector("faceSide", floatArrayOf(0f, 0f, 1f))
+    }
+
+    private fun configureInnerLayer(instance: MaterialInstance, extras: MaterialExtras) {
+        fun flag(name: String) = if (extras.float(name) > 0.1f) 1f else 0f
+        val scale = extras.vector("_ParallaxScale", FloatArray(4))
+        val heightInLayer = flag("IF_PARALLAX_TEX_ALPHA_FOR_HEIGHT")
+        instance.setParameter("parallaxScale", scale[0], scale[1], scale[2], extras.float("_ParallaxMaskStep", 0.5f))
+        instance.setVector4("parallaxTransform", extras.innerLayerTransform)
+        instance.setVector(
+            "parallaxFront",
+            scaledColor(extras, "_ADDParallaxColor1", ONE, extras.alpha("_ADDParallaxColor1", 0f)),
+            extras.float("_ParallaxAttenuationPow"),
+        )
+        instance.setVector(
+            "parallaxBack",
+            scaledColor(extras, "_ADDParallaxColor2", ONE, extras.alpha("_ADDParallaxColor2", 0f)),
+            max(extras.float("_ParallaxAttenuationSmoothness", 0.01f), 1e-4f),
+        )
+        instance.setParameter(
+            "parallaxUse",
+            flag("IF_MAIN_ALPHA_FOR_PARALLAX_MASK"),
+            if (flag("IF_MAIN_ALPHA_FOR_HEIGHT") > 0f) 1f else heightInLayer * 2f,
+            if (heightInLayer > 0f) 0f else flag("IF_USE_ADD_PARALLAX_TEX_ALPHA"),
+            flag("IF_ONEMINUS_PARALLAX_MASK"),
+        )
     }
 
     private fun configureToon(instance: MaterialInstance, extras: MaterialExtras, key: MaterialKey) {
@@ -362,7 +397,17 @@ internal class GrMaterialProvider(
             "clearCoatRoughnessMap",
             "sheenColorMap",
         )
-        if (extras.isDetailedCharacter) configureDetails(instance, extras, key)
+        if (extras.isDetailedCharacter) {
+            configureDetails(instance, extras, key)
+        } else {
+            instance.setParameter(
+                "matcapShape",
+                0f,
+                extras.float("_MatCapYScale", 1f),
+                extras.float("_MatcapMask"),
+                extras.float("_MapCapShadowStrength"),
+            )
+        }
         instance.setParameter("cutoff", if (CLIP_KEYWORD in extras.keywords) extras.float("_Cutoff", 0.5f) else INVISIBLE)
         if (key.alphaMode == ALPHA_BLEND) instance.setDepthWrite(extras.float("_ZWrite") > 0.5f)
         instance.setParameter(
@@ -396,7 +441,7 @@ internal class GrMaterialProvider(
             scaledColor(extras, "_SkinColor", ONE, extras.float("_SkinIntensity", 1f)),
             if (usesRamp) extras.float("_SkinRate") else 0f,
         )
-        instance.setParameter("matcap", if (extras.ramp == "_MatCapTex") 1f else 0f)
+        instance.setParameter("matcap", if (extras.ramp == "_MatCapTex") extras.float("_MatCapIntensity", 1f) else 0f)
         instance.setVector(
             "emission",
             scaledColor(extras, "_EmissionColor", ZERO, extras.float("_EmissionIntensity")),
