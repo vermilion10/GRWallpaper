@@ -1,0 +1,28 @@
+# Changelog
+
+## 0.2.0
+
+### New
+
+- Particle effects during character reactions and poses, such as sparks, feathers, petals and glows. Character packs need to be rebuilt to include them; existing packs keep working without them
+- An About section in the library with the changelog, a link to GitHub and a button to report a problem
+- Updates from inside the app. It looks for a new release when you open it, at most once a day, and you can turn this off
+
+### Improved
+
+- Detailed scenes and characters use less memory, by about a fifth in the heaviest combination tested
+- Light and Balanced detail load smaller character textures on phones, with no visible difference
+
+### Known limitations
+
+- Trails, screen distortion and some fixed glows around characters are not shown
+- The most detailed scenes can run below 30 fps on mid-range phones
+- Some surfaces can look brighter than in the game
+
+### Installing
+
+Android 12 or newer is required. Version 0.1.0 cannot update itself, so download the APK below and open it on your device. Your packs and settings are kept.
+
+## 0.1.0
+
+The first release, with real-time 3D scenes, scene states, characters with voice lines and reactions, several outfits per character, position controls and battery options.

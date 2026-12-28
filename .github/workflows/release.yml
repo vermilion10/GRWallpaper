@@ -31,6 +31,13 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match versionName $version"
             exit 1
           fi
+      - name: Read the release notes
+        run: |
+          awk -v version="${GITHUB_REF_NAME#v}" '/^## /{shown = $2 == version; next} shown' ../CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::CHANGELOG.md has no section for ${GITHUB_REF_NAME#v}"
+            exit 1
+          fi
       - name: Test and lint
         run: ./gradlew testDebugUnitTest :app:lintDebug --continue --console=plain
       - name: Build the signed APK
@@ -58,4 +65,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/GRWallpaper-${GITHUB_REF_NAME#v}.apk" \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "GRWallpaper ${GITHUB_REF_NAME#v}" --generate-notes
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "GRWallpaper ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
