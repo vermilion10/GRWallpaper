@@ -4,9 +4,12 @@ material {
     blending : opaque,
     culling : front,
     flipUV : false,
-    requires : [ tangents, color ],
+    requires : [ ${ATTRIBUTES} ],
     variantFilter : [ fog, vsm, ssr, stereo ],
     parameters : [
+    { type : mat3, name : baseColorUvMatrix },
+    { type : sampler2d, name : baseColorMap },
+    { type : float, name : cutoff },
     { type : float4, name : baseColorFactor },
     { type : float3, name : emissiveFactor },
     { type : float, name : metallicFactor },
@@ -19,7 +22,8 @@ material {
     { type : float4, name : stageEye, precision : high },
     { type : float4, name : outlineColor },
     { type : float, name : outlineWidth, precision : high },
-    { type : float, name : useVertexWidth }
+    { type : float, name : useVertexWidth },
+    { type : float, name : setBack, precision : high }
     ]
 }
 
@@ -37,6 +41,7 @@ vertex {
             width *= material.color.b;
         }
         position.xyz += normalize(material.worldNormal) * width;
+        position.xyz += normalize(position.xyz - materialParams.stageEye.xyz) * materialParams.setBack;
         projectFromStage(material, position);
     }
 }
@@ -44,6 +49,9 @@ vertex {
 fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
+#if ${CUT}
+        if (texture(materialParams_baseColorMap, getUV0()).a < materialParams.cutoff) discard;
+#endif
         material.baseColor = materialParams.outlineColor;
     }
 }

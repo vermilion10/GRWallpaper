@@ -68,7 +68,7 @@ internal class GrMaterialProvider(
             name == "planet" -> configurePlanet(instance, parsed)
             name == "halo" -> created += HaloSurface(instance, parsed)
             name == "spectrum" -> created += SpectrumSurface(instance, parsed)
-            name == "outline" -> configureOutline(instance, parsed)
+            name.startsWith("outline") -> configureOutline(instance, parsed)
             name.startsWith("glowmask") -> configureGlowMask(instance, parsed)
             name == "prop" || name == "spectral" -> configureProp(instance, parsed, name == "spectral")
             name.startsWith("effect") -> configureEffect(instance, parsed, key)
@@ -121,7 +121,7 @@ internal class GrMaterialProvider(
         extras.shader == "XPlanet/XPlanet" -> "planet"
         extras.shader == "XPlanet/XPlanetAtmosphere" -> "halo"
         extras.shader == "XAudioSpectrum/Bars" -> "spectrum"
-        extras.shader == "XCharacter/Outline" -> "outline"
+        extras.shader == "XCharacter/Outline" -> if (extras.cutout != null) "outline_cut" else "outline"
         extras.shader == "XTransparentBloomModify" -> if (extras.float("_DstBlend") == ONE_MINUS_SOURCE_ALPHA) "glowmask_over" else "glowmask"
         extras.shader == "XEffect/Effect" -> {
             val family = if (extras.rimmed) "effect_rim" else if (onStage) "effect_stage" else "effect"
@@ -261,8 +261,12 @@ internal class GrMaterialProvider(
     }
 
     private fun configureOutline(instance: MaterialInstance, extras: MaterialExtras) {
+        instance.setMatrix("baseColorUvMatrix", IDENTITY)
+        instance.setParameter("baseColorMap", white, sampler)
+        instance.setParameter("cutoff", extras.cutout ?: 0f)
         instance.setVector("outlineColor", extras.linearColor("_OutlineColor", ZERO), extras.float("_OutlineBloom"))
         instance.setParameter("useVertexWidth", if ("_OUTLINE_VERTEX_COLOR" in extras.keywords) 1f else 0f)
+        instance.setParameter("setBack", 0.5f * extras.float("_XOutlineZMaxOffset") * extras.float("_XOutlineDitanceScale") - extras.float("_XOutlineZOffset"))
         created += OutlineSurface(instance, OUTLINE_WIDTH * extras.float("_XCharOutlineWidth", 1f))
     }
 

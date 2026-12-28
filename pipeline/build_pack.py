@@ -213,6 +213,7 @@ class PackBuilder:
         self.staging = pathlib.Path(staging)
         self.gltfpack = gltfpack
         self.unfiltered = {}
+        self.original_colors = {}
         self.compress_textures = compress_textures
         self.texture_size = texture_size
         source = next(self.export_dir.glob("*.gltf"), None)
@@ -372,11 +373,13 @@ class PackBuilder:
                     count = self.doc["accessors"][attributes["POSITION"]]["count"]
                     values = np.zeros((count, 2)) if channels is None else self.read_floats(channels, 2)
                     if SECOND_UV_PICTURES & set(keywords):
+                        original = attributes.get("COLOR_0")
                         color = np.ones((count, 4))
                         if "COLOR_0" in attributes:
                             color = self.read_floats(attributes["COLOR_0"], 4).copy()
                         color[:, 1:3] = (np.clip(np.ceil(values * 4) - 1, 0, 3) + 0.5) / 4
                         attributes["COLOR_0"] = self.append_floats(color)
+                        self.original_colors[attributes["COLOR_0"]] = original
                         extras["channelsInColor"] = True
                     else:
                         attributes["TEXCOORD_1"] = channels if channels is not None else self.append_floats(values)
@@ -1173,13 +1176,26 @@ class PackBuilder:
         added = 0
         for mesh in self.used_meshes():
             for primitive in list(mesh["primitives"]):
-                name = self.doc["materials"][primitive["material"]].get("name")
+                material = self.doc["materials"][primitive["material"]]
+                attributes = dict(primitive["attributes"])
+                if attributes.get("COLOR_0") in self.original_colors:
+                    original = self.original_colors[attributes.pop("COLOR_0")]
+                    if original is not None:
+                        attributes["COLOR_0"] = original
                 for suffix in LAYER_SUFFIXES:
-                    layer = by_name.get(f"{name}{suffix}")
+                    layer = by_name.get(f"{material.get('name')}{suffix}")
                     if layer is not None:
-                        mesh["primitives"].append({**primitive, "material": layer})
+                        mesh["primitives"].append({**primitive, "attributes": attributes, "material": layer})
+                        self.cut_like(self.doc["materials"][layer], material)
                         added += 1
         return added
+
+    def cut_like(self, layer, material):
+        extras = material["extras"]
+        picture = material["pbrMetallicRoughness"].get("baseColorTexture")
+        if layer["extras"].get("shader") == OUTLINE_SHADER and "_ALPHACLIP" in extras.get("keywords", []) and picture:
+            layer["pbrMetallicRoughness"]["baseColorTexture"] = dict(picture)
+            layer["extras"]["cutout"] = extras["floats"].get("_Cutoff", 0.5)
 
     def texture_slots(self):
         for material in self.doc.get("materials", []):

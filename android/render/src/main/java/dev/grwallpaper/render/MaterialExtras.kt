@@ -57,6 +57,7 @@ internal class MaterialExtras private constructor(source: JsonObject) {
     private val renderQueue = source.primitive("renderQueue")?.contentOrNull?.toIntOrNull() ?: 0
     val drawOrder = (renderQueue - FIRST_QUEUE).takeIf { it >= 0 && float("_ZWrite") > 0.5f && "_ALPHABLEND_ON" in keywords }
     val showsOnlyInside = float("_Cull", 2f) == 1f
+    val cutout = source.primitive("cutout")?.contentOrNull?.toFloatOrNull()
     val channelsInColor = source.primitive("channelsInColor")?.booleanOrNull ?: false
     val hasInnerLayer = source.primitive("innerLayer")?.booleanOrNull ?: false
     val innerLayerTransform =

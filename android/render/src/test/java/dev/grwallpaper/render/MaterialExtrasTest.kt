@@ -1,6 +1,7 @@
 package dev.grwallpaper.render
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -64,6 +65,12 @@ class MaterialExtrasTest {
         assertNull(layer(3001, 0, "_ALPHABLEND_ON").drawOrder)
         assertNull(layer(3020, 1, "_PBR").drawOrder)
         assertNull(MaterialExtras.parse("""{"keywords":["_ALPHABLEND_ON"],"floats":{"_ZWrite":1}}""").drawOrder)
+    }
+
+    @Test
+    fun outlineIsCutOnlyWhenItsPackSaysSo() {
+        assertEquals(0.1f, MaterialExtras.parse("""{"shader":"XCharacter/Outline","cutout":0.1}""").cutout!!, 0f)
+        assertNull(MaterialExtras.parse("""{"shader":"XCharacter/Outline"}""").cutout)
     }
 
     @Test
