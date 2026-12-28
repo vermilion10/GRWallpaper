@@ -134,7 +134,10 @@ fun PreviewScreen() {
         renderer.still = settings.idle == IdleMode.STILL
     }
 
-    LaunchedEffect(settings.detail) { renderer.resolutionScale = Detail.scaleOf(settings.detail) }
+    LaunchedEffect(settings.detail) {
+        renderer.resolutionScale = Detail.scaleOf(settings.detail)
+        renderer.smoothEdges = Detail.smoothsEdges(settings.detail)
+    }
 
     LaunchedEffect(settings.music, settings.musicVolume) { music.configure(settings) }
 

@@ -82,6 +82,14 @@ internal class StageRenderer(
             wake()
         }
 
+    var smoothEdges = true
+        set(value) {
+            if (field == value) return
+            field = value
+            if (width > 0) resizeTargets()
+            wake()
+        }
+
     var still = false
         set(value) {
             if (field == value) return
@@ -397,7 +405,7 @@ internal class StageRenderer(
         val scaledWidth = max((width * resolutionScale).roundToInt(), 1)
         val scaledHeight = max((height * resolutionScale).roundToInt(), 1)
         sceneLayer.view.renderTarget = null
-        postProcessor.resize(scaledWidth, scaledHeight, width, height)
+        postProcessor.resize(scaledWidth, scaledHeight, width, height, smoothEdges)
         sceneLayer.resize(scaledWidth, scaledHeight, postProcessor.target)
     }
 

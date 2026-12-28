@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A Lowest detail level for older devices, which draws a smaller picture without edge smoothing
+
 ## 0.2.0
 
 ### New

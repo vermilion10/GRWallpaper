@@ -38,7 +38,7 @@
 | **Placement** | Drag, pinch and turn the assistant, saved separately for portrait and landscape |
 | **Motion** | Home screen parallax and gyroscope camera sway |
 | **Music** | Optional scene tracks that make way for other audio |
-| **Battery** | Stops rendering when hidden, with a still mode, three detail levels and 30 or 60 fps |
+| **Battery** | Stops rendering when hidden, with a still mode, four detail levels and 30 or 60 fps |
 
 ## Requirements
 
@@ -46,11 +46,18 @@
 | --- | --- | --- |
 | Android | 12 (API 31) | 12 or newer |
 | Graphics | OpenGL ES 3.0 | A mid-range chip from 2021 or newer |
-| Memory | 4 GB, with lighter packs | 6 GB or more |
+| Memory | 4 GB, with small scenes only | 6 GB or more |
 | Storage | About 200 MB for the app, one scene and one assistant | 1 GB or more for a larger library |
 | Sensors | None | Gyroscope, for camera sway and tilt switching |
 
-What a wallpaper needs depends mostly on the packs you choose. On a Galaxy A22 5G (Mali-G57 MC2, 6 GB of memory) with **Light** detail, a small scene runs at 30 fps and uses about 0.3 GB of memory. The most detailed scene and assistant together run at about 23 fps and use about 1 GB. If the wallpaper stutters or the device gets warm, choose **Light** detail or a simpler scene.
+Speed depends mostly on the graphics chip and on the packs you choose, so a device that runs the game well can still be too slow for the most detailed scenes here. Measured with 30 fps selected:
+
+| Device | Small scene, simple assistant | Most detailed scene and assistant |
+|---|---|---|
+| Galaxy A22 5G (Mali-G57 MC2, 6 GB) | 30 fps on **Light** | About 23 fps on **Light** |
+| Redmi Note 8 (Adreno 610, 4 GB) | 30 fps on **Lowest**, about 20 fps on **Light** | About 2 fps on **Light**, not usable |
+
+A small scene uses about 0.3 GB of memory, and the most detailed combination about 1 GB. If the wallpaper stutters or the device gets warm, choose a lower detail level or a simpler scene.
 
 ## Installation
 
@@ -97,7 +104,7 @@ Tap **Library** to choose the scene and assistant, remove packs and change setti
 | Device motion | Moves the view and switches scene states as you tilt the device. When off, the motion sensors are not used |
 | Voice lines | Plays a voice line with each reaction, at the media volume |
 | Music | Plays the scene's own track and continues where it left off. Off by default. Stays quiet while another app plays audio and on the lock screen |
-| Detail | **Light**, **Balanced** (default) or **Sharp**. Lower levels draw fewer pixels and keep the device cooler |
+| Detail | **Lowest**, **Light**, **Balanced** (default) or **Sharp**. Lower levels draw fewer pixels and keep the device cooler. Lowest also turns off edge smoothing, for older devices |
 | Frame rate | 30 or 60 fps. Battery Saver limits the wallpaper to 30 fps |
 | Breeze | Stirs hair and clothes while the assistant stands still |
 | Check automatically | Asks GitHub for a new version when you open the app. This is the only time the app goes online by itself |

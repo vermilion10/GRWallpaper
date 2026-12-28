@@ -59,9 +59,9 @@ internal class PostProcessor(
     fun setLutRate(rate: Float) =
         composite.instance.setParameter("lutStrength", if (settings.lut == null) 0f else rate * settings.lutContribution)
 
-    fun resize(width: Int, height: Int, outputWidth: Int, outputHeight: Int) {
+    fun resize(width: Int, height: Int, outputWidth: Int, outputHeight: Int, smoothEdges: Boolean) {
         release()
-        val buffers = FrameBuffers(engine, width, height)
+        val buffers = FrameBuffers(engine, width, height, if (smoothEdges) SMOOTH_SAMPLES else 1)
         highlights.view.resize(buffers.bloomWidth, buffers.bloomHeight, buffers.bloomTarget)
         glow.view.resize(buffers.bloomWidth, buffers.bloomHeight, buffers.glowTarget)
         composite.view.resize(outputWidth, outputHeight, null)
@@ -98,9 +98,13 @@ internal class PostProcessor(
         release()
         engine.destroyTexture(neutralLut)
     }
+
+    private companion object {
+        const val SMOOTH_SAMPLES = 4
+    }
 }
 
-private class FrameBuffers(engine: Engine, width: Int, height: Int) {
+private class FrameBuffers(engine: Engine, width: Int, height: Int, samples: Int) {
     val bloomHeight = BLOOM_HEIGHT
     val bloomWidth = max(BLOOM_HEIGHT * width / height, 1)
     val color = attachment(engine, width, height, 1, Texture.InternalFormat.RGBA16F, Texture.Usage.COLOR_ATTACHMENT)
@@ -137,7 +141,7 @@ private class FrameBuffers(engine: Engine, width: Int, height: Int) {
         sceneTarget = RenderTarget.Builder()
             .texture(RenderTarget.AttachmentPoint.COLOR, color)
             .texture(RenderTarget.AttachmentPoint.DEPTH, depth)
-            .samples(SAMPLES)
+            .samples(samples)
             .build(engine)
     }
 
@@ -167,7 +171,6 @@ private class FrameBuffers(engine: Engine, width: Int, height: Int) {
     private companion object {
         const val BLOOM_HEIGHT = 256
         const val BLOOM_LEVELS = 6
-        const val SAMPLES = 4
     }
 }
 

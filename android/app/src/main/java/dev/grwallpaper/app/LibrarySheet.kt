@@ -176,11 +176,11 @@ fun LibrarySheet(
             }
             SectionTitle("Battery and picture")
             Choices(
-                listOf(Detail.LIGHT to "Light", Detail.BALANCED to "Balanced", Detail.FULL to "Sharp"),
+                listOf(Detail.LOWEST to "Lowest", Detail.LIGHT to "Light", Detail.BALANCED to "Balanced", Detail.FULL to "Sharp"),
                 settings.detail,
                 actions.setDetail,
             )
-            Hint("Sharp draws every pixel and warms the device the most.")
+            Hint("Sharp warms the device the most. Lowest is for older devices and leaves edges jagged.")
             Choices(listOf(30 to "30 fps", 60 to "60 fps"), settings.frameRate, actions.setFrameRate)
             Hint("60 fps uses more battery.")
             SwitchRow("Breeze", "Stir hair and clothes while the assistant stands still", settings.breeze, actions.setBreeze)

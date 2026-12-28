@@ -31,12 +31,16 @@ object Detail {
     const val LIGHT = 0
     const val BALANCED = 1
     const val FULL = 2
+    const val LOWEST = 3
 
     fun scaleOf(level: Int) = when (level) {
+        LOWEST -> 0.4f
         LIGHT -> 0.5f
         BALANCED -> 0.7f
         else -> 1f
     }
+
+    fun smoothsEdges(level: Int) = level != LOWEST
 }
 
 data class PackSelection(val sceneId: String? = null, val characterId: String? = null, val revision: Int = 0) {
