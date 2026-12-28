@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A Lowest detail level for older devices, which draws a smaller picture with simpler leaves and textures and no edge smoothing
+- Scene packs leave out scenery that can never be seen, which makes them smaller and faster to draw. Rebuild your scene packs to benefit; existing packs keep working
 - A hint in the preview when the chosen packs run slowly, with a button that lowers the detail
 - A message that asks for a scene pack when only a character is imported
 - About, updates and problem reports can be opened before any pack is imported

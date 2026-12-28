@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["Pillow", "numpy"]
+# dependencies = ["Pillow", "numpy", "moderngl"]
 # ///
 import argparse
 import copy
@@ -21,6 +21,7 @@ from clock import CLOCKS, pivot, without_roll
 from modes import MODES
 from motion import MOVED, MotionBaker, decompose
 from turntable import SWITCH_ANIMATIONS, TURNTABLES, sample
+from visibility import visible
 from water import MIRROR_KEYWORD, RIPPLE_SLOTS, WATER_COLORS, WATER_FLOATS, describe_water, is_water, level_plane, ripple_image
 
 FORMAT_VERSION = 2
@@ -170,6 +171,7 @@ PLANET_SHADERS = ("XPlanet/XPlanet", "XPlanet/XPlanetAtmosphere")
 RGBM = {"encoding": "rgbm", "scale": 34.493242, "exponent": 2.2}
 GLTFPACK_FLAGS = ["-cc", "-km", "-ke"]
 LOCAL_SCALING = 1
+WIND_SWING = 0.9
 SCENE_GEOMETRY_FLAGS = ["-vpf", "-vp", "16", "-vtf", "-vt", "16", "-vn", "10"]
 CHARACTER_TEXTURE_LIMITS = ["-tl", "normal,attrib", "1024"]
 CHARACTER_GEOMETRY_FLAGS = ["-noq", "-kn"]
@@ -805,6 +807,67 @@ class PackBuilder:
         print(f"{len(nodes)} object(s) packed, {unsupported} with unsupported effects skipped", file=sys.stderr)
         return len(sets)
 
+    def mirror_planes(self):
+        planes = []
+        for material in self.doc["materials"]:
+            extras = material.get("extras", {})
+            water = extras.get("water", {})
+            plane = extras.get("mirrorPlane") or (water.get("plane") if water.get("mirror") else None)
+            if plane and plane not in planes:
+                planes.append(plane)
+        return planes
+
+    def sway_reach(self, primitive, material):
+        extras = material["extras"]
+        limits = extras.get("windLimits")
+        if limits is None or "COLOR_0" not in primitive["attributes"]:
+            return None
+        params = extras["params"]
+        strength = max(params.get("_Wind_BlendScalar", 0.0), *extras.get("states", {}).get("_Wind_BlendScalar", [0.0]))
+        x, _, z = params.get("_Wind_Dir", [0.0, 0.0, 0.0, 0.0])[:3]
+        direction = np.array([-x, 0.0, z]) / max(np.hypot(x, z), 1e-6)
+        color = self.read_floats(primitive["attributes"]["COLOR_0"], 4)
+        return (color[:, 0] * color[:, 2] * limits[0] * limits[1] * strength * WIND_SWING)[:, None] * direction
+
+    def drop_hidden(self, camera):
+        parts = []
+        for index in self.doc["scenes"][0]["nodes"]:
+            node = self.doc["nodes"][index]
+            if "mesh" not in node or "matrix" not in node:
+                continue
+            world = np.array(node["matrix"]).reshape(4, 4).T
+            for primitive in self.doc["meshes"][node["mesh"]]["primitives"]:
+                material = self.doc["materials"][primitive["material"]] if "material" in primitive else {}
+                if "XScene/" in material.get("extras", {}).get("shader", "") and material.get("alphaMode") != "BLEND":
+                    parts.append((node, primitive, material, world))
+        if not parts:
+            return
+        columns = []
+        for _, primitive, material, world in parts:
+            corners = self.read_indices(primitive["indices"]).reshape(-1, 3)
+            positions = self.read_floats(primitive["attributes"]["POSITION"], 3) @ world[:3, :3].T + world[:3, 3]
+            sway = self.sway_reach(primitive, material)
+            solid = sway is None and material.get("alphaMode", "OPAQUE") == "OPAQUE"
+            flags = (material.get("doubleSided", False) or sway is not None, np.linalg.det(world[:3, :3]) < 0, solid, sway is not None)
+            moved = np.zeros((len(corners), 3, 3)) if sway is None else sway[corners]
+            columns.append((positions[corners], *(np.full(len(corners), flag) for flag in flags), moved))
+        shown = visible(camera, *(np.concatenate(column) for column in zip(*columns)), self.mirror_planes())
+        if shown is None:
+            return
+        start = 0
+        for node, primitive, _, _ in parts:
+            corners = self.read_indices(primitive["indices"]).reshape(-1, 3)
+            kept = corners[shown[start : start + len(corners)]]
+            start += len(corners)
+            if len(kept):
+                primitive["indices"] = self.append_indices(kept)
+            else:
+                self.doc["meshes"][node["mesh"]]["primitives"].remove(primitive)
+        for node, _, _, _ in parts:
+            if "mesh" in node and not self.doc["meshes"][node["mesh"]]["primitives"]:
+                del node["mesh"]
+        print(f"{shown.sum()} of {len(shown)} fixed triangles can be seen", file=sys.stderr)
+
     def fading(self, index, mesh, extras):
         state = self.only_state(index) if len(self.active_states(index)) == 1 else None
         if state is None:
@@ -991,6 +1054,15 @@ class PackBuilder:
                 "count": len(values),
                 "type": f"VEC{values.shape[1]}" if values.shape[1] > 1 else "SCALAR",
             }
+        )
+        return len(self.doc["accessors"]) - 1
+
+    def append_indices(self, corners):
+        data = corners.astype("<u4").tobytes()
+        self.doc["bufferViews"].append({"buffer": len(self.doc["buffers"]), "byteOffset": len(self.baked), "byteLength": len(data)})
+        self.baked += data
+        self.doc["accessors"].append(
+            {"bufferView": len(self.doc["bufferViews"]) - 1, "componentType": 5125, "count": corners.size, "type": "SCALAR"}
         )
         return len(self.doc["accessors"]) - 1
 
@@ -1341,6 +1413,8 @@ def build_scene(args):
         dome = builder.assign_sky(settings)
         builder.bake_water(camera)
         set_count = builder.flatten_scene()
+        if not args.keep_hidden:
+            builder.drop_hidden(camera)
         reflections = builder.collect_reflections()
         model = builder.pack_model(SCENE_GEOMETRY_FLAGS, ["-tu", "normal,attrib"])
         thumb = builder.thumbnail(args.thumb)
@@ -1690,6 +1764,7 @@ def main():
             command.add_argument("--scene-id", required=True)
             command.add_argument("--camera", default="CamFarMain")
             command.add_argument("--audio", help="Audio output directory of pgrasset extract (holds <sheet>/<cue>.wav), for the scene's music")
+            command.add_argument("--keep-hidden", action="store_true", help="Keep scenery that the camera can never see")
             command.add_argument("--stage", required=True, help="Stage file written by export_stage.py")
         else:
             command.add_argument("--character-id", required=True)

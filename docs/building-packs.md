@@ -68,6 +68,8 @@ uv run pipeline/build_pack.py character --export out/character --tables path/to/
 
 `--compress-textures` encodes textures as KTX2 and needs a native gltfpack build.
 
+The scene camera turns but never moves, so fixed scenery that it can never see is left out of scene packs. This makes them smaller and faster to draw. The check covers every tilt, screens up to 21:9, floor reflections and swaying plants, and needs a graphics driver with OpenGL 4.3. Without one, or with `--keep-hidden`, all scenery is kept.
+
 ## Build all coatings of a character
 
 Build the coatings of a character in one step. The script finds the bundles, clips and effects of each coating, decrypts them with the asset tool, exports them and writes one pack per coating. The app groups the packs under one assistant:
