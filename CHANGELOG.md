@@ -6,6 +6,7 @@ Update the app first, then rebuild your character packs. The changes marked with
 
 - Bracelets keep turning instead of stopping after they appear *
 - Bracelets glow as brightly as they should
+- The glow around thin bright edges no longer flickers
 - Bracelets that carry a light shine on the arm that wears them *
 
 ## 0.3.1

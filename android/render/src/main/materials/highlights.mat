@@ -26,9 +26,12 @@ fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         highp vec2 uv = getUV0();
-        vec2 offset = materialParams.texelSize;
-        vec3 color = bright(uv + offset * vec2(-1.0, -1.0)) + bright(uv + offset * vec2(1.0, -1.0))
-            + bright(uv + offset * vec2(-1.0, 1.0)) + bright(uv + offset);
-        material.baseColor = vec4(color * 0.25, 1.0);
+        vec3 color = vec3(0.0);
+        for (int row = -2; row <= 2; row++) {
+            for (int column = -2; column <= 2; column++) {
+                color += bright(uv + materialParams.texelSize * vec2(float(column), float(row)) * 0.4);
+            }
+        }
+        material.baseColor = vec4(color * 0.04, 1.0);
     }
 }
