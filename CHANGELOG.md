@@ -1,11 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
+
+Update the app first, then rebuild and import your character packs. Existing packs keep working, but the changes marked with * only show with rebuilt packs.
+
+### Fixed
+
+- Newer awakening bracelets that vanished a few seconds after they appeared *
+- Metal and crystal bracelets that were drawn flat now have their proper shading *
+- Blender previews that failed when given a relative path
+
+### Building packs
 
 - Building packs takes three commands: one reads the installed game, one builds scenes and one builds characters. Music, voice lines and thumbnails are included automatically
 - The pack guide covers every step from an installed game to finished packs
-- Fixed newer awakening bracelets that vanished a few seconds after they appeared, and other effects that should stay. Update the app first, then rebuild your character packs
-- Fixed the Blender previews, which failed when given a relative path
 
 ## 0.3.0
 
