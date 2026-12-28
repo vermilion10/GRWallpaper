@@ -76,6 +76,7 @@ val layeredQuiet = "blending : custom, blendFunction : { srcRGB : one, srcA : ze
 val alphaBlend = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : srcAlpha, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },"
 val additive = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : srcAlpha, dstRGB : one, dstA : one },"
 
+val solidQuiet = "blending : custom, blendFunction : { srcRGB : one, srcA : zero, dstRGB : zero, dstA : one },"
 val alphaBlendQuiet = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : zero, dstRGB : oneMinusSrcAlpha, dstA : one },"
 val additiveQuiet = "blending : custom, blendFunction : { srcRGB : srcAlpha, srcA : zero, dstRGB : one, dstA : one },"
 
@@ -114,6 +115,7 @@ val compileMaterials = tasks.register<CompileMaterials>("compileMaterials") {
             "effect_stage_blend_quiet" to "effect.mat|BLENDING=$alphaBlendQuiet|STAGE=1|RIM=0|ATTRIBUTES=uv0, color",
             "effect_stage_add" to "effect.mat|BLENDING=$additive|STAGE=1|RIM=0|ATTRIBUTES=uv0, color",
             "effect_stage_add_quiet" to "effect.mat|BLENDING=$additiveQuiet|STAGE=1|RIM=0|ATTRIBUTES=uv0, color",
+            "effect_stage_solid" to "effect.mat|BLENDING=$solidQuiet|STAGE=1|RIM=0|ATTRIBUTES=uv0, color",
             "prop" to "prop.mat",
             "spectral" to "spectral.mat|BLENDING=$alphaBlendQuiet",
             "outline" to "outline.mat",

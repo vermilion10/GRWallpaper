@@ -120,7 +120,11 @@ internal class GrMaterialProvider(
         extras.shader == "XCharacter/Outline" -> "outline"
         extras.shader == "XEffect/Effect" -> {
             val family = if (extras.rimmed) "effect_rim" else if (onStage) "effect_stage" else "effect"
-            if (extras.float("_DstBlend") == 1f) "${family}_add" else "${family}_blend"
+            when {
+                family == "effect_stage" && extras.isSolidEffect -> "effect_stage_solid"
+                extras.float("_DstBlend") == 1f -> "${family}_add"
+                else -> "${family}_blend"
+            }
         }
         extras.shader == "XCharacter/CharacterSparkle" -> "sparkle"
         "XCharacter" in extras.shader -> {
@@ -235,6 +239,7 @@ internal class GrMaterialProvider(
     private fun configureEffect(instance: MaterialInstance, extras: MaterialExtras, key: MaterialKey) {
         EFFECT_MATRICES.forEach { instance.setMatrix(it, IDENTITY) }
         EFFECT_MAPS.forEach { instance.setParameter(it, white, sampler) }
+        if (extras.isSolidEffect && onStage && !extras.rimmed) instance.setDepthWrite(true)
         created += EffectSurface(instance, extras, key, staged = onStage && !extras.rimmed)
     }
 

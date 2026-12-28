@@ -32,11 +32,12 @@ internal class MaterialExtras private constructor(source: JsonObject) {
     private val floats = JsonObject(source.child("floats") + params)
     private val colors = JsonObject(source.child("colors") + params)
     private val states = source.child("states")
-    private val transforms = source.child("transforms")
     private val scrolls = source.child("scroll")
     private val water = source.child("water")
 
     val shader = source.primitive("shader")?.contentOrNull.orEmpty()
+    private val transforms =
+        source.child(if ("transforms" !in source && shader == "XEffect/Effect") "textureTransforms" else "transforms")
     val keywords = source.list("keywords").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
     val encodedTextures = source.list("encodedTextures").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
     val lightmapped = source.primitive("lightmapped")?.booleanOrNull ?: false
@@ -68,6 +69,8 @@ internal class MaterialExtras private constructor(source: JsonObject) {
     val floorPlane = source.list("mirrorPlane").floats().takeIf { it.size == 4 }?.toFloatArray()
     val waterDepthView = water.list("depthView").floats().takeIf { it.size == 4 }?.toFloatArray() ?: noDepthView
     val waterMirrors = water.primitive("mirror")?.booleanOrNull ?: false
+    val isSolidEffect = shader == "XEffect/Effect" && float("_SrcBlend") == 1f && float("_DstBlend", 1f) == 0f &&
+        float("_ZWrite") == 1f && float("_ColorMask", 15f) != 15f
     val changesWithState = states.isNotEmpty()
 
     fun hasState(name: String) = name in states

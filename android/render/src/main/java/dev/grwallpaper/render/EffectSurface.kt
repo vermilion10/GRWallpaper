@@ -42,6 +42,8 @@ internal class EffectSurface(
             extras.float("IF_MaskFlowMapKeyword"),
             extras.float("IF_DissolutionFlowMap"),
         )
+        val onScreen = staged && extras.isSolidEffect && "_MAINTEX_SCREEN_UV" in extras.keywords
+        instance.setParameter("screenScale", SCREEN_HEIGHT / (SCREEN_WIDTH * SCREEN_WIDTH), 1f / SCREEN_HEIGHT, if (onScreen) 1f else 0f)
         instance.setVector4("fadeWeights", extras.fadeWeights)
         instance.setVector4("fadeShape", extras.fadeShape)
         instance.setParameter(
@@ -135,6 +137,8 @@ internal class EffectSurface(
 
     private companion object {
         const val TIME_WRAP = 1000f
+        const val SCREEN_WIDTH = 2560f
+        const val SCREEN_HEIGHT = 1600f
         val NO_ROTATION = floatArrayOf(1f, 0f, 0f, 1f)
         val SCROLLED = listOf(
             "_MainTex" to "mainTransform",
