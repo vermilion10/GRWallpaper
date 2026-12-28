@@ -176,7 +176,7 @@ fun LibrarySheet(
             }
             SectionTitle("Battery and picture")
             Choices(
-                listOf(Detail.LOWEST to "Lowest", Detail.LIGHT to "Light", Detail.BALANCED to "Balanced", Detail.FULL to "Sharp"),
+                listOf(Detail.LOWEST, Detail.LIGHT, Detail.BALANCED, Detail.FULL).map { it to Detail.nameOf(it) },
                 settings.detail,
                 actions.setDetail,
             )

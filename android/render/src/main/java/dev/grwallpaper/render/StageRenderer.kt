@@ -48,6 +48,7 @@ internal class StageRenderer(
 
     private val undrawn = mutableListOf<PackManifest>()
     private var firstFrame: FirstFrame? = null
+    private val pace = PaceMonitor()
     private var loading: LoadingModel? = null
     private var sceneModel: PackModel? = null
     @Volatile
@@ -117,6 +118,8 @@ internal class StageRenderer(
         }
 
     var onModelReady: ((PackManifest) -> Unit)? = null
+
+    var onSlow: (() -> Unit)? = null
 
     fun load(pack: LoadedPack) {
         queue.removeAll { it.manifest.type == pack.manifest.type }
@@ -242,11 +245,16 @@ internal class StageRenderer(
         updateAnimation(delta)
         val target = swapChain ?: return
         if (renderer.beginFrame(target, frameTimeNanos)) {
-            waterMirror.render(renderer)
-            renderer.render(sceneLayer.view)
-            postProcessor.render(renderer)
+            if (sceneModel == null) {
+                postProcessor.renderBlack(renderer)
+            } else {
+                waterMirror.render(renderer)
+                renderer.render(sceneLayer.view)
+                postProcessor.render(renderer)
+            }
             renderer.endFrame()
             watchFirstFrame()
+            watchPace(frameTimeNanos)
         }
     }
 
@@ -329,6 +337,11 @@ internal class StageRenderer(
         undrawn += model.manifest
     }
 
+    private fun watchPace(frameTimeNanos: Long) {
+        if (still || sceneModel == null || loading != null || queue.isNotEmpty()) pace.reset()
+        else if (pace.isSlowAfter(frameTimeNanos)) onSlow?.invoke()
+    }
+
     private fun watchFirstFrame() {
         if (undrawn.isEmpty() || firstFrame != null) return
         firstFrame = FirstFrame(engine.createFence(), undrawn.toList())
@@ -402,6 +415,7 @@ internal class StageRenderer(
     }
 
     private fun resizeTargets() {
+        pace.reset()
         val scaledWidth = max((width * resolutionScale).roundToInt(), 1)
         val scaledHeight = max((height * resolutionScale).roundToInt(), 1)
         sceneLayer.view.renderTarget = null

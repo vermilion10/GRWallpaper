@@ -40,6 +40,20 @@ object Detail {
         else -> 1f
     }
 
+    fun lighterThan(level: Int) = when (level) {
+        FULL -> BALANCED
+        BALANCED -> LIGHT
+        LIGHT -> LOWEST
+        else -> null
+    }
+
+    fun nameOf(level: Int) = when (level) {
+        LOWEST -> "Lowest"
+        LIGHT -> "Light"
+        BALANCED -> "Balanced"
+        else -> "Sharp"
+    }
+
     fun smoothsEdges(level: Int) = level != LOWEST
 }
 

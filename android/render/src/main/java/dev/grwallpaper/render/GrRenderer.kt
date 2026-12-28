@@ -46,12 +46,17 @@ class GrRenderer internal constructor(private val thread: RenderThread) {
 
     var onModelReady: ((PackManifest) -> Unit)? = null
 
+    var onSlow: (() -> Unit)? = null
+
     val isReacting: Boolean get() = startingClips.get() > 0 || thread.stage?.isReacting == true
 
     val hasCharacter: Boolean get() = thread.stage?.hasCharacter == true
 
     init {
-        thread.post { onModelReady = { thread.postToMain { this@GrRenderer.onModelReady?.invoke(it) } } }
+        thread.post {
+            onModelReady = { thread.postToMain { this@GrRenderer.onModelReady?.invoke(it) } }
+            onSlow = { thread.postToMain { this@GrRenderer.onSlow?.invoke() } }
+        }
     }
 
     fun load(pack: LoadedPack) = thread.post { load(pack) }

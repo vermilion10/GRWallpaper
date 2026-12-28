@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 
 package dev.grwallpaper.app
 
@@ -15,16 +15,21 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -89,6 +94,8 @@ fun PreviewScreen() {
     var subtitle by remember { mutableStateOf("") }
     var sheetOpen by remember { mutableStateOf(false) }
     var adjusting by remember { mutableStateOf(false) }
+    var aboutOpen by remember { mutableStateOf(false) }
+    var slow by remember { mutableStateOf(false) }
     var portrait by remember { mutableStateOf(true) }
     var positions by remember { mutableStateOf<Map<String, CharacterPositions>?>(null) }
     val reactions = remember { ReactionController(context, renderer) { subtitle = it.text.replace("\\n", "\n") } }
@@ -112,6 +119,7 @@ fun PreviewScreen() {
                 greeted = it.id
             }
         }
+        renderer.onSlow = { slow = true }
         val session = PackSession(packs, renderer, states, reactions, music) { type, pack ->
             if (pack == null) loading -= type else loading[type] = Unit
         }
@@ -133,6 +141,8 @@ fun PreviewScreen() {
         reactions.lively = settings.idle == IdleMode.LIVELY
         renderer.still = settings.idle == IdleMode.STILL
     }
+
+    LaunchedEffect(settings.detail, settings.packs) { slow = false }
 
     LaunchedEffect(settings.detail) {
         renderer.resolutionScale = Detail.scaleOf(settings.detail)
@@ -211,11 +221,33 @@ fun PreviewScreen() {
         if (adjusting && character != null) AdjustGestures(character.name, position, move, Modifier.fillMaxSize())
         when {
             items == null || reading || loading.isNotEmpty() -> ContainedLoadingIndicator(Modifier.align(Alignment.Center))
-            items.isEmpty() -> EmptyLibrary(
+            items.isEmpty() -> MissingPacks(
+                title = "No packs yet",
+                text = "Import a scene pack and a character pack (.grpack) to get started.",
                 importing = library.importing,
                 failure = library.failure,
                 onImport = { importer.launch(ANY_FILE) },
+                onAbout = { aboutOpen = true },
                 modifier = Modifier.align(Alignment.Center),
+            )
+            !hasScene -> MissingPacks(
+                title = "Add a scene",
+                text = "${character?.name ?: "Your character"} needs a scene to stand in. Import a scene pack (.grpack) to continue.",
+                importing = library.importing,
+                failure = null,
+                onImport = { importer.launch(ANY_FILE) },
+                onAbout = null,
+                modifier = Modifier.align(Alignment.Center),
+            )
+            slow && !adjusting && !sheetOpen -> SlowHint(
+                lighter = Detail.lighterThan(settings.detail),
+                onLighten = { scope.launch { store.setDetail(it) } },
+                onLibrary = {
+                    slow = false
+                    sheetOpen = true
+                },
+                onDismiss = { slow = false },
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp).widthIn(max = 480.dp),
             )
         }
         if (subtitle.isNotEmpty() && !adjusting) {
@@ -277,21 +309,65 @@ fun PreviewScreen() {
             onDismiss = { sheetOpen = false },
         )
     }
+    if (aboutOpen) {
+        ModalBottomSheet(onDismissRequest = { aboutOpen = false }) {
+            Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp)) {
+                AboutSection(updates)
+            }
+        }
+    }
     UpdateDialog(updates)
 }
 
 @Composable
-private fun EmptyLibrary(importing: Boolean, failure: String?, onImport: () -> Unit, modifier: Modifier) {
+private fun SlowHint(
+    lighter: Int?,
+    onLighten: (Int) -> Unit,
+    onLibrary: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier,
+) {
+    Surface(modifier, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(start = 24.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)) {
+            Text("Running slowly", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (lighter == null) {
+                    "These packs are heavy for this device. Choose a simpler scene or assistant."
+                } else {
+                    "Lower the detail to make it smoother, or choose a simpler scene or assistant."
+                },
+                Modifier.padding(top = 4.dp),
+            )
+            FlowRow(Modifier.align(Alignment.End)) {
+                TextButton(onClick = onDismiss) { Text("Dismiss") }
+                TextButton(onClick = onLibrary) { Text("Library") }
+                if (lighter != null) TextButton(onClick = { onLighten(lighter) }) { Text("Use ${Detail.nameOf(lighter)}") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MissingPacks(
+    title: String,
+    text: String,
+    importing: Boolean,
+    failure: String?,
+    onImport: () -> Unit,
+    onAbout: (() -> Unit)?,
+    modifier: Modifier,
+) {
     Surface(modifier.padding(24.dp), shape = MaterialTheme.shapes.extraLarge) {
         Column(
             modifier = Modifier.padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("No packs yet", style = MaterialTheme.typography.headlineSmall)
-            Text("Import a scene pack and a character pack (.grpack) to get started.", textAlign = TextAlign.Center)
+            Text(title, style = MaterialTheme.typography.headlineSmall)
+            Text(text, textAlign = TextAlign.Center)
             failure?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
             if (importing) ContainedLoadingIndicator() else Button(onClick = onImport) { Text("Import packs") }
+            onAbout?.let { TextButton(onClick = it) { Text("About") } }
         }
     }
 }

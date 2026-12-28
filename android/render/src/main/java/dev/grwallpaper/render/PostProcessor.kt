@@ -26,6 +26,7 @@ internal class PostProcessor(
     private val glow = FullscreenPass(engine, glowMaterial)
     private val composite = FullscreenPass(engine, compositeMaterial)
     private val neutralLut = solidTexture(engine, 255, 255, 255)
+    private val black = solidTexture(engine, 0, 0, 0)
     private val linear = TextureSampler(
         TextureSampler.MinFilter.LINEAR,
         TextureSampler.MagFilter.LINEAR,
@@ -67,12 +68,11 @@ internal class PostProcessor(
         composite.view.resize(outputWidth, outputHeight, null)
         highlights.instance.setParameter("colorMap", buffers.color, linear)
         highlights.instance.setParameter("texelSize", 0.5f / buffers.bloomWidth, 0.5f / buffers.bloomHeight)
-        composite.instance.setParameter("colorMap", buffers.color, linear)
         glow.instance.setParameter("bloomMap", buffers.bloom, trilinear)
-        composite.instance.setParameter("glowMap", buffers.glow, linear)
         listOf(glow, composite).forEach {
             it.instance.setParameter("bloomTexelSize", 1f / buffers.bloomWidth, 1f / buffers.bloomHeight)
         }
+        bind(buffers.color, buffers.glow)
         frame = buffers
     }
 
@@ -83,7 +83,19 @@ internal class PostProcessor(
             buffers.bloom.generateMipmaps(engine)
             renderer.render(glow.view.view)
         }
+        compose(renderer, buffers.color, buffers.glow)
+    }
+
+    fun renderBlack(renderer: Renderer) = compose(renderer, black, black)
+
+    private fun compose(renderer: Renderer, color: Texture, glow: Texture) {
+        bind(color, glow)
         renderer.render(composite.view.view)
+    }
+
+    private fun bind(color: Texture, glow: Texture) {
+        composite.instance.setParameter("colorMap", color, linear)
+        composite.instance.setParameter("glowMap", glow, linear)
     }
 
     fun release() {
@@ -97,6 +109,7 @@ internal class PostProcessor(
         composite.destroy()
         release()
         engine.destroyTexture(neutralLut)
+        engine.destroyTexture(black)
     }
 
     private companion object {
