@@ -1,14 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.3.2
 
-Update the app first, then rebuild your character packs. The changes marked with * only show with rebuilt packs.
+Update the app first, then rebuild and import your character packs. Existing packs keep working, but the changes marked with * only show with rebuilt packs.
 
-- Bracelets keep turning instead of stopping after they appear *
-- Bracelets glow as brightly as they should
-- The glow around thin bright edges no longer flickers
-- Bracelets that carry a light shine on the arm that wears them *
-- Weapons now appear in the animations that use them, such as drawing and sheathing a sword. Run `prepare.py` again before rebuilding, because it now reads the weapon tables too *
+### Fixed
+
+- Weapons that were missing from the animations that use them, such as drawing and sheathing a sword *
+- Bracelets that stopped turning after they appeared *
+- Bracelets that glowed too faintly
+- Bracelets that carry a light now shine on the arm that wears them *
+- Flickering glow around thin bright edges
+
+### Building packs
+
+- Run `prepare.py` again before rebuilding character packs. It now also reads the weapon tables
 
 ## 0.3.1
 
